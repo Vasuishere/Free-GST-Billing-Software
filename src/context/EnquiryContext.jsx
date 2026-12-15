@@ -30,6 +30,55 @@ const emptyDraft = () => ({
   completedSteps: { step1: false, step2: false },
 });
 
+const draftString = (value) => typeof value === 'string' ? value : '';
+
+function restoreDraft(storageKey) {
+  try {
+    const raw = sessionStorage.getItem(storageKey);
+    if (!raw) return emptyDraft();
+
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
+      || !parsed.contact || typeof parsed.contact !== 'object' || Array.isArray(parsed.contact)
+      || !Array.isArray(parsed.items)) {
+      return emptyDraft();
+    }
+
+    const items = parsed.items
+      .filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+      .map((item) => ({
+        id: draftString(item.id) || createEmptyInquiryItem().id,
+        date: draftString(item.date) || localToday(),
+        itemName: draftString(item.itemName),
+        quantity: typeof item.quantity === 'number' || typeof item.quantity === 'string'
+          ? String(item.quantity) : '',
+        unit: draftString(item.unit) || 'pcs',
+        customUnit: draftString(item.customUnit),
+        itemType: item.itemType === 'Branded' ? 'Branded' : 'Generic',
+        brandName: draftString(item.brandName),
+      }));
+    if (!items.length) return emptyDraft();
+
+    const completed = parsed.completedSteps && typeof parsed.completedSteps === 'object'
+      && !Array.isArray(parsed.completedSteps) ? parsed.completedSteps : {};
+    return {
+      contact: {
+        requestedBy: draftString(parsed.contact.requestedBy),
+        phone: draftString(parsed.contact.phone),
+        email: draftString(parsed.contact.email),
+        notes: draftString(parsed.contact.notes),
+      },
+      items,
+      completedSteps: {
+        step1: completed.step1 === true,
+        step2: completed.step2 === true,
+      },
+    };
+  } catch {
+    return emptyDraft();
+  }
+}
+
 export function validateStep1Contact(contact) {
   const errs = {};
   if (!String(contact?.requestedBy || '').trim()) {
@@ -44,31 +93,17 @@ export function validateStep1Contact(contact) {
 
 const EnquiryContext = createContext(null);
 
-export function EnquiryProvider({ children }) {
-  const [draft, setDraft] = useState(() => {
-    try {
-      const raw = sessionStorage.getItem(DRAFT_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.contact && Array.isArray(parsed.items) && parsed.items.length > 0) {
-          return {
-            ...emptyDraft(),
-            ...parsed,
-            completedSteps: { step1: false, step2: false, ...(parsed.completedSteps || {}) },
-          };
-        }
-      }
-    } catch { /* ignore storage errors */ }
-    return emptyDraft();
-  });
+export function EnquiryProvider({ children, businessKey = '' }) {
+  const storageKey = `${DRAFT_STORAGE_KEY}:${businessKey || 'default'}`;
+  const [draft, setDraft] = useState(() => restoreDraft(storageKey));
 
   const [confirmation, setConfirmation] = useState(null);
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+      sessionStorage.setItem(storageKey, JSON.stringify(draft));
     } catch { /* ignore storage errors */ }
-  }, [draft]);
+  }, [draft, storageKey]);
 
   const updateContact = useCallback((patch) => {
     setDraft((prev) => ({
@@ -94,8 +129,8 @@ export function EnquiryProvider({ children }) {
   const resetDraft = useCallback(() => {
     const fresh = emptyDraft();
     setDraft(fresh);
-    try { sessionStorage.removeItem(DRAFT_STORAGE_KEY); } catch { /* ignore */ }
-  }, []);
+    try { sessionStorage.removeItem(storageKey); } catch { /* ignore */ }
+  }, [storageKey]);
 
   const getFirstIncompleteStepSlug = useCallback(
     (targetKey) => {

@@ -4,10 +4,16 @@ import {
   CUSTOM_UNIT_VALUE,
   createEmptyInquiryItem,
   effectiveUnitOf,
+  appendInquiryItem,
+  upsertVendorQuote,
+  calculateVendorQuoteTotals,
+  lowestVendorRateForItem,
+  normalizeWhatsAppNumber,
+  buildInquiryRequestMessage,
   validateInquiryItems,
   formatRequisitionNumber,
-  buildUniqueRequisitionNumber,
 } from '../src/utils/inquiries.js';
+import { browserApiFetch } from '../src/utils/browserApi.js';
 
 // 1. Default empty row
 const empty = createEmptyInquiryItem('2026-12-05');
@@ -40,6 +46,95 @@ const customOk = validateInquiryItems([
 assert.equal(customOk.valid, true);
 assert.equal(effectiveUnitOf({ unit: CUSTOM_UNIT_VALUE, customUnit: 'roll' }), 'roll');
 
+const existingInquiry = {
+  id: 'inq-existing',
+  requisitionNumber: 'IRN-20261205-0001',
+  date: '2026-12-05',
+  requestedBy: 'Waare Energies',
+  createdAt: '2026-12-05T10:00:00.000Z',
+  items: [{ id: 'item-existing', itemName: 'Wire rope', quantity: 10, unit: 'm' }],
+};
+const appendedItem = { id: 'item-new', itemName: 'Copper cable', quantity: 5, unit: 'pcs' };
+const updatedInquiry = appendInquiryItem(existingInquiry, appendedItem, '2026-12-06T10:00:00.000Z');
+assert.equal(updatedInquiry.requisitionNumber, existingInquiry.requisitionNumber);
+assert.equal(updatedInquiry.createdAt, existingInquiry.createdAt);
+assert.deepEqual(updatedInquiry.items, [...existingInquiry.items, appendedItem]);
+assert.equal(existingInquiry.items.length, 1);
+assert.equal(updatedInquiry.updatedAt, '2026-12-06T10:00:00.000Z');
+
+const pricedInquiry = {
+  ...existingInquiry,
+  items: [
+    { id: 'wire', quantity: 10, unit: 'm' },
+    { id: 'hook', quantity: 5, unit: 'pcs' },
+  ],
+};
+const firstQuote = upsertVendorQuote(
+  pricedInquiry,
+  'Vendor One',
+  [{ itemId: 'wire', rate: 12.5, gstPercent: 18 }],
+  '2026-12-06T11:00:00.000Z'
+);
+assert.equal(firstQuote.vendorQuotes.length, 1);
+assert.deepEqual(calculateVendorQuoteTotals(pricedInquiry.items, firstQuote.vendorQuotes[0]), {
+  subtotal: 125,
+  tax: 22.5,
+  total: 147.5,
+});
+const updatedQuote = upsertVendorQuote(
+  firstQuote,
+  ' vendor one ',
+  [{ itemId: 'hook', rate: 20, gstPercent: 5 }],
+  '2026-12-06T12:00:00.000Z'
+);
+assert.equal(updatedQuote.vendorQuotes.length, 1);
+assert.equal(updatedQuote.vendorQuotes[0].id, firstQuote.vendorQuotes[0].id);
+assert.equal(updatedQuote.vendorQuotes[0].vendorName, 'vendor one');
+assert.deepEqual(calculateVendorQuoteTotals(pricedInquiry.items, updatedQuote.vendorQuotes[0]), {
+  subtotal: 100,
+  tax: 5,
+  total: 105,
+});
+const secondQuote = upsertVendorQuote(
+  updatedQuote,
+  'Vendor Two',
+  [{ itemId: 'wire', rate: 15, gstPercent: 12 }],
+  '2026-12-06T13:00:00.000Z'
+);
+assert.equal(secondQuote.vendorQuotes.length, 2);
+const comparisonQuotes = [
+  { items: [{ itemId: 'wire', rate: 212 }, { itemId: 'hook', rate: 1050 }] },
+  { items: [{ itemId: 'wire', rate: 200 }, { itemId: 'hook', rate: 950 }] },
+  { items: [{ itemId: 'wire', rate: 1100 }, { itemId: 'hook', rate: 850 }] },
+  { items: [{ itemId: 'wire', rate: '' }] },
+];
+assert.equal(lowestVendorRateForItem(comparisonQuotes, 'wire'), 200);
+assert.equal(lowestVendorRateForItem(comparisonQuotes, 'hook'), 850);
+assert.equal(lowestVendorRateForItem(comparisonQuotes, 'unknown'), null);
+assert.equal(normalizeWhatsAppNumber('+91 98765-43210'), '919876543210');
+assert.equal(normalizeWhatsAppNumber('9876543210'), '919876543210');
+assert.equal(normalizeWhatsAppNumber('+65 8123 4567'), '6581234567');
+assert.equal(normalizeWhatsAppNumber('0065 8123 4567'), '6581234567');
+assert.equal(normalizeWhatsAppNumber('123'), null);
+const requestMessage = buildInquiryRequestMessage(
+  {
+    requisitionNumber: '5385729017',
+    date: '2026-12-15',
+    requestedBy: 'Parth',
+    phone: '+91 98765 43210',
+    notes: 'Urgent',
+  },
+  [
+    { itemName: 'Wire', quantity: 10, unit: 'm', itemType: 'Generic' },
+    { itemName: 'Switch', quantity: 2, unit: 'pcs', itemType: 'Branded', brandName: 'Acme' },
+  ]
+);
+assert.match(requestMessage, /Requisition No\.: 5385729017/);
+assert.match(requestMessage, /10 m/);
+assert.match(requestMessage, /Brand: Acme/);
+assert.doesNotMatch(requestMessage, /Parth|98765 43210|buyer@example\.com/);
+assert.doesNotMatch(requestMessage, /Requested by:|Phone:|Email:/);
+
 // 5. Branded requires brandName; Generic ignores brandName
 const brandedMissing = validateInquiryItems([
   { ...empty, itemName: 'Switch', quantity: '12', unit: 'pcs', itemType: 'Branded', brandName: '' },
@@ -52,11 +147,36 @@ const brandedOk = validateInquiryItems([
 ]);
 assert.equal(brandedOk.valid, true);
 
-// 6. IRN formatting and uniqueness guarantee
-assert.equal(formatRequisitionNumber('2026-12-05', 1), 'IRN-20261205-0001');
-assert.equal(formatRequisitionNumber('2026-12-05', 42), 'IRN-20261205-0042');
+// 6. Requisition numbers are 10 digits and the persistent counter maps each
+// sequence to a distinct value without relying on currently saved inquiries.
+const requisitionNumbers = Array.from({ length: 10_000 }, (_, index) => formatRequisitionNumber(index + 1));
+assert.ok(requisitionNumbers.every((number) => /^\d{10}$/.test(number)));
+assert.equal(new Set(requisitionNumbers).size, requisitionNumbers.length);
+assert.equal(formatRequisitionNumber('1'), formatRequisitionNumber(1));
+assert.notEqual(formatRequisitionNumber('1'), formatRequisitionNumber('2'));
+assert.notEqual(Number(requisitionNumbers[1]), Number(requisitionNumbers[0]) + 1);
+assert.match(formatRequisitionNumber(2_147_483_647), /^\d{10}$/);
+assert.throws(() => formatRequisitionNumber(0), RangeError);
+assert.throws(() => formatRequisitionNumber(2_147_483_648), RangeError);
 
-const existing = new Set(['IRN-20261205-0001', 'IRN-20261205-0002']);
-assert.equal(buildUniqueRequisitionNumber('2026-12-05', 1, existing), 'IRN-20261205-0003');
+const browserData = new Map();
+globalThis.localStorage = {
+  getItem: (key) => browserData.get(key) ?? null,
+  setItem: (key, value) => browserData.set(key, value),
+};
+const inquiryWithQuote = {
+  id: 'inq-round-trip',
+  items: [{ id: 'item-round-trip', itemName: 'Wire' }],
+  vendorQuotes: [{
+    id: 'quote-round-trip',
+    vendorName: 'Vendor One',
+    items: [{ itemId: 'item-round-trip', rate: 12.5, gstPercent: 18 }],
+  }],
+};
+await browserApiFetch('/api/inquiries', {
+  method: 'POST',
+  body: JSON.stringify(inquiryWithQuote),
+});
+assert.deepEqual(await browserApiFetch('/api/inquiries'), [inquiryWithQuote]);
 
 console.log('inquiries-test: all assertions passed');

@@ -1145,5 +1145,5 @@ export const importData = async (jsonString, selection) => {
 export const getAllInquiries = () => apiFetch(`${API}/inquiries`);
 export const saveInquiry = (inquiry) => apiFetch(`${API}/inquiries`, { method: 'POST', body: JSON.stringify(inquiry) });
 export const deleteInquiry = (id) => apiFetch(`${API}/inquiries/${encodeURIComponent(id)}`, { method: 'DELETE' });
-export const incrementInquiryCounter = (compactYmd) =>
-  apiFetch(`${API}/meta/${encodeURIComponent(`counter_irn_${compactYmd}`)}/increment`, { method: 'POST' });
+export const incrementInquiryCounter = () =>
+  apiFetch(`${API}/meta/${encodeURIComponent('counter_irn_10digit')}/increment`, { method: 'POST' });

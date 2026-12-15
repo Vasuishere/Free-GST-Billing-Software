@@ -12,11 +12,23 @@ import {
   Tag,
   Layers,
   X,
+  Pencil,
+  Mail,
 } from 'lucide-react';
-import { getAllInquiries, deleteInquiry } from '../store';
+import { getAllInquiries, deleteInquiry, saveInquiry } from '../store';
 import { toast } from './Toast';
 import { confirmAction } from './ConfirmModal';
 import PageHeader from './PageHeader';
+import AddInquiryItemModal from './AddInquiryItemModal';
+import AddVendorPricesModal from './AddVendorPricesModal';
+import SendInquiryModal from './SendInquiryModal';
+import {
+  appendInquiryItem,
+  upsertVendorQuote,
+  calculateVendorQuoteTotals,
+  lowestVendorRateForItem,
+} from '../utils/inquiries';
+import { formatCurrency } from '../utils';
 
 export default function InquiriesDashboard({ onNewInquiry }) {
   const [inquiries, setInquiries] = useState([]);
@@ -26,6 +38,10 @@ export default function InquiriesDashboard({ onNewInquiry }) {
   const [dateFilter, setDateFilter] = useState('');
   const [expandedId, setExpandedId] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
+  const [addingTo, setAddingTo] = useState(null);
+  const [sendingInquiryFor, setSendingInquiryFor] = useState(null);
+  const [pricingFor, setPricingFor] = useState(null);
+  const [editingVendorQuote, setEditingVendorQuote] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,8 +127,45 @@ export default function InquiriesDashboard({ onNewInquiry }) {
     }
   };
 
+  const handleAddItem = async (item) => {
+    if (!addingTo) return false;
+    try {
+      const current = (await getAllInquiries()).find((inq) => inq.id === addingTo.id);
+      if (!current) throw new Error('This inquiry no longer exists.');
+      const updated = appendInquiryItem(current, item, new Date().toISOString());
+      await saveInquiry(updated);
+      setInquiries((prev) => prev.map((inq) => inq.id === updated.id ? updated : inq));
+      toast(`Added item to ${updated.requisitionNumber}`, 'success');
+      return true;
+    } catch (err) {
+      toast(err?.message || 'Failed to add item to inquiry', 'error');
+      return false;
+    }
+  };
+
+  const handleSaveVendorPrices = async (quote) => {
+    if (!pricingFor) return false;
+    try {
+      const current = (await getAllInquiries()).find((inq) => inq.id === pricingFor.id);
+      if (!current) throw new Error('This inquiry no longer exists.');
+      const updated = upsertVendorQuote(
+        current,
+        quote.vendorName,
+        quote.items,
+        new Date().toISOString()
+      );
+      await saveInquiry(updated);
+      setInquiries((prev) => prev.map((inq) => inq.id === updated.id ? updated : inq));
+      toast(`Saved prices from ${quote.vendorName}`, 'success');
+      return true;
+    } catch (err) {
+      toast(err?.message || 'Failed to save vendor prices', 'error');
+      return false;
+    }
+  };
+
   return (
-    <div style={{ maxWidth: 1200, margin: '0 auto', paddingBottom: '2.5rem' }}>
+    <div style={{ width: '100%', paddingBottom: '2.5rem' }}>
       <PageHeader
         icon={ClipboardList}
         title="Material Inquiries"
@@ -236,6 +289,8 @@ export default function InquiriesDashboard({ onNewInquiry }) {
                   const isOpen = expandedId === inq.id;
                   const brandedCount = items.filter((i) => i.itemType === 'Branded').length;
                   const genericCount = items.length - brandedCount;
+                  const vendorQuotes = Array.isArray(inq.vendorQuotes) ? inq.vendorQuotes : [];
+                  const vendorTotals = vendorQuotes.map((quote) => calculateVendorQuoteTotals(items, quote));
 
                   return (
                     <>
@@ -300,48 +355,155 @@ export default function InquiriesDashboard({ onNewInquiry }) {
                       </tr>
                       {isOpen && (
                         <tr key={`${inq.id}-detail`}>
-                          <td colSpan={7} style={{ background: 'var(--bg)', padding: '0.85rem 1.25rem' }}>
+                          <td colSpan={7} style={{ background: 'var(--bg)', padding: '0.85rem 1.25rem', textAlign: 'left' }}>
                             {inq.notes && (
                               <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '0.6rem' }}>
                                 <strong>Notes:</strong> {inq.notes}
                               </div>
                             )}
-                            <table className="data-table" style={{ width: '100%', background: 'var(--surface)', borderRadius: 8 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', marginBottom: '0.55rem', flexWrap: 'wrap' }}>
+                              <strong style={{ fontSize: '0.84rem' }}>Line items ({items.length})</strong>
+                              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary"
+                                  style={{ fontSize: '0.78rem', padding: '0.35rem 0.65rem' }}
+                                  onClick={() => setSendingInquiryFor(inq)}
+                                >
+                                  <Mail size={14} /> Send Inquiry
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary"
+                                  style={{ fontSize: '0.78rem', padding: '0.35rem 0.65rem' }}
+                                  onClick={() => setAddingTo(inq)}
+                                >
+                                  <Plus size={14} /> Add line item
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary"
+                                  style={{ fontSize: '0.78rem', padding: '0.35rem 0.65rem' }}
+                                  onClick={() => {
+                                    setEditingVendorQuote(null);
+                                    setPricingFor(inq);
+                                  }}
+                                >
+                                  <Plus size={14} /> Add Vendor Prices
+                                </button>
+                              </div>
+                            </div>
+                            <table className="data-table" style={{ width: '100%', minWidth: 800 + vendorQuotes.length * 190, tableLayout: 'fixed', background: 'var(--surface)', borderRadius: 8 }}>
+                              <colgroup>
+                                <col style={{ width: 40 }} />
+                                <col style={{ width: 110 }} />
+                                <col style={{ width: 220 }} />
+                                <col style={{ width: 100 }} />
+                                <col style={{ width: 70 }} />
+                                <col style={{ width: 120 }} />
+                                <col style={{ width: 140 }} />
+                                {vendorQuotes.map((quote) => <col key={quote.id} style={{ width: 190 }} />)}
+                              </colgroup>
                               <thead>
                                 <tr>
-                                  <th>#</th>
+                                  <th style={{ textAlign: 'center' }}>#</th>
                                   <th>Date</th>
                                   <th>Item Name</th>
-                                  <th>Quantity</th>
-                                  <th>Unit</th>
-                                  <th>Item Type</th>
+                                  <th style={{ textAlign: 'right' }}>Quantity</th>
+                                  <th style={{ textAlign: 'center' }}>Unit</th>
+                                  <th style={{ textAlign: 'center' }}>Item Type</th>
                                   <th>Brand Name</th>
+                                  {vendorQuotes.map((quote) => (
+                                    <th key={quote.id} style={{ textAlign: 'right', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                                      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '0.35rem' }}>
+                                        <span>{quote.vendorName}</span>
+                                        <button
+                                          type="button"
+                                          className="btn btn-secondary"
+                                          style={{ fontSize: '0.66rem', padding: '0.2rem 0.35rem', whiteSpace: 'nowrap' }}
+                                          aria-label={`Edit prices from ${quote.vendorName}`}
+                                          onClick={(event) => {
+                                            event.stopPropagation();
+                                            setPricingFor(inq);
+                                            setEditingVendorQuote(quote);
+                                          }}
+                                        >
+                                          <Pencil size={11} /> Edit
+                                        </button>
+                                      </div>
+                                      <div style={{ fontSize: '0.72rem', fontWeight: 400, color: 'var(--text-muted)' }}>Rate / GST</div>
+                                    </th>
+                                  ))}
                                 </tr>
                               </thead>
                               <tbody>
-                                {items.map((it, idx) => (
-                                  <tr key={it.id || idx}>
-                                    <td>{idx + 1}</td>
-                                    <td>{it.date}</td>
-                                    <td style={{ fontWeight: 600 }}>{it.itemName}</td>
-                                    <td>{it.quantity}</td>
-                                    <td>{it.unit}</td>
-                                    <td>
-                                      <span
-                                        className="badge"
-                                        style={
-                                          it.itemType === 'Branded'
-                                            ? { background: 'rgba(59,130,246,0.12)', color: 'var(--primary)' }
-                                            : { background: 'var(--bg)', color: 'var(--text-muted)' }
-                                        }
-                                      >
-                                        {it.itemType}
-                                      </span>
-                                    </td>
-                                    <td>{it.itemType === 'Branded' ? it.brandName : <span style={{ color: 'var(--text-muted)' }}>—</span>}</td>
-                                  </tr>
-                                ))}
+                                {items.map((it, idx) => {
+                                  const lowestRate = lowestVendorRateForItem(vendorQuotes, it.id);
+                                  return (
+                                    <tr key={it.id || idx}>
+                                      <td style={{ textAlign: 'center' }}>{idx + 1}</td>
+                                      <td>{it.date}</td>
+                                      <td style={{ fontWeight: 600 }}>{it.itemName}</td>
+                                      <td style={{ textAlign: 'right' }}>{it.quantity}</td>
+                                      <td style={{ textAlign: 'center' }}>{it.unit}</td>
+                                      <td style={{ textAlign: 'center' }}>
+                                        <span
+                                          className="badge"
+                                          style={
+                                            it.itemType === 'Branded'
+                                              ? { background: 'rgba(59,130,246,0.12)', color: 'var(--primary)' }
+                                              : { background: 'var(--bg)', color: 'var(--text-muted)' }
+                                          }
+                                        >
+                                          {it.itemType}
+                                        </span>
+                                      </td>
+                                      <td>{it.itemType === 'Branded' ? it.brandName : <span style={{ color: 'var(--text-muted)' }}>—</span>}</td>
+                                      {vendorQuotes.map((quote) => {
+                                        const price = (Array.isArray(quote.items) ? quote.items : [])
+                                          .find((entry) => entry.itemId === it.id);
+                                        const isLowest = price && lowestRate !== null && Number(price.rate) === lowestRate;
+                                        return (
+                                          <td
+                                            key={quote.id}
+                                            title={isLowest ? 'Lowest quoted rate for this item' : undefined}
+                                            style={{
+                                              textAlign: 'right',
+                                              whiteSpace: 'nowrap',
+                                              backgroundColor: isLowest ? 'rgba(34, 197, 94, 0.18)' : undefined,
+                                            }}
+                                          >
+                                            {price ? (
+                                              <>
+                                                <div style={{ fontWeight: isLowest ? 700 : 600 }}>{formatCurrency(price.rate)} / {it.unit}</div>
+                                                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>GST {price.gstPercent}%</div>
+                                              </>
+                                            ) : <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                                          </td>
+                                        );
+                                      })}
+                                    </tr>
+                                  );
+                                })}
                               </tbody>
+                              {vendorQuotes.length > 0 && (
+                                <tfoot>
+                                  {[
+                                    ['Total (excluding tax)', 'subtotal'],
+                                    ['Tax amount', 'tax'],
+                                    ['Total amount', 'total'],
+                                  ].map(([label, totalKey]) => (
+                                    <tr key={totalKey} style={{ background: 'var(--bg)', fontWeight: 600 }}>
+                                      <td colSpan={7} style={{ textAlign: 'right' }}>{label}</td>
+                                      {vendorQuotes.map((quote, index) => (
+                                        <td key={quote.id} style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                          {formatCurrency(vendorTotals[index][totalKey])}
+                                        </td>
+                                      ))}
+                                    </tr>
+                                  ))}
+                                </tfoot>
+                              )}
                             </table>
                           </td>
                         </tr>
@@ -354,6 +516,30 @@ export default function InquiriesDashboard({ onNewInquiry }) {
           </div>
         )}
       </div>
+      {addingTo && (
+        <AddInquiryItemModal
+          inquiry={addingTo}
+          onAdd={handleAddItem}
+          onClose={() => setAddingTo(null)}
+        />
+      )}
+      {sendingInquiryFor && (
+        <SendInquiryModal
+          inquiry={sendingInquiryFor}
+          onClose={() => setSendingInquiryFor(null)}
+        />
+      )}
+      {pricingFor && (
+        <AddVendorPricesModal
+          inquiry={pricingFor}
+          initialQuote={editingVendorQuote}
+          onSave={handleSaveVendorPrices}
+          onClose={() => {
+            setPricingFor(null);
+            setEditingVendorQuote(null);
+          }}
+        />
+      )}
     </div>
   );
 }

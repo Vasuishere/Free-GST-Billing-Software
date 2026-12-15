@@ -3,10 +3,9 @@ import { ArrowLeft, CheckCircle2, Copy, Check, Pencil } from 'lucide-react';
 import {
   effectiveUnitOf,
   localToday,
-  compactDateOf,
-  buildUniqueRequisitionNumber,
+  formatRequisitionNumber,
 } from '../../utils/inquiries';
-import { getAllInquiries, saveInquiry, incrementInquiryCounter } from '../../store';
+import { saveInquiry, incrementInquiryCounter } from '../../store';
 import { useEnquiryDraft } from '../../context/EnquiryContext';
 import { toast } from '../Toast';
 import EnquiryStepLayout from './EnquiryStepLayout';
@@ -44,22 +43,8 @@ export default function Step3Review({ onNavigateStep, onBackToDashboard }) {
     setSubmitting(true);
     try {
       const primaryDate = draft.items[0]?.date || localToday();
-      const existingList = await getAllInquiries().catch(() => []);
-      const existingNumbers = new Set(
-        (Array.isArray(existingList) ? existingList : [])
-          .map((inq) => inq?.requisitionNumber)
-          .filter(Boolean)
-      );
-
-      let nextSeq = 1;
-      try {
-        const res = await incrementInquiryCounter(compactDateOf(primaryDate));
-        nextSeq = Number(res?.value) || 1;
-      } catch {
-        nextSeq = existingNumbers.size + 1;
-      }
-
-      const requisitionNumber = buildUniqueRequisitionNumber(primaryDate, nextSeq, existingNumbers);
+      const counter = await incrementInquiryCounter();
+      const requisitionNumber = formatRequisitionNumber(counter?.value);
       const inquiry = {
         id: `inq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         requisitionNumber,

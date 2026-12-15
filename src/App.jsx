@@ -1348,6 +1348,9 @@ function App() {
           <div className="topbar-global">{bellButton}{!isPhone && gear}</div>
         </div>
         <PageBarSlots.Provider value={barSlots}>
+        {/* Keep the inquiry draft above the screen-keyed boundary so moving
+            between wizard steps does not remount and reload stale session data. */}
+        <EnquiryProvider key={businessKey} businessKey={businessKey}>
         {/* v1.10.83 - a screen that throws shows "ran into a problem" here
             instead of blanking the app; keyed by screen so the sidebar works
             and opening another screen starts clean. */}
@@ -1398,7 +1401,6 @@ function App() {
         )}
         {/* v1.10.4 — All lazy views under one Suspense boundary. Only the
              matched view's chunk actually loads; others stay unfetched. */}
-        <EnquiryProvider>
         <Suspense fallback={<ViewLoading />}>
         {(currentView === 'clients' || currentView === 'vendors') && (
           <ClientsView
@@ -1481,10 +1483,10 @@ function App() {
           <SupportView />
         )}
         </Suspense>
-        </EnquiryProvider>
         {/* Version + DiceCodes line: Dashboard only, so it never takes space on working screens. */}
         {currentView === 'dashboard' && <AppFooter onOpenSupport={() => navigateToView('support')} />}
         </ErrorBoundary>
+        </EnquiryProvider>
         </PageBarSlots.Provider>
       </div>
 

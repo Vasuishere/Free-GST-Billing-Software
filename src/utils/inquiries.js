@@ -26,6 +26,111 @@ export const effectiveUnitOf = (item) => {
   return String(item.unit || '').trim();
 };
 
+export const appendInquiryItem = (inquiry, item, updatedAt) => ({
+  ...inquiry,
+  items: [...(Array.isArray(inquiry.items) ? inquiry.items : []), item],
+  updatedAt,
+});
+
+export const upsertVendorQuote = (inquiry, vendorName, items, updatedAt) => {
+  const name = String(vendorName || '').trim();
+  if (!name) throw new Error('Vendor name is required');
+
+  const quotes = Array.isArray(inquiry.vendorQuotes) ? inquiry.vendorQuotes : [];
+  const existingIndex = quotes.findIndex(
+    (quote) => String(quote.vendorName || '').trim().toLowerCase() === name.toLowerCase()
+  );
+  const existing = existingIndex >= 0 ? quotes[existingIndex] : null;
+  const quote = {
+    id: existing?.id || `vendor_quote_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    vendorName: name,
+    items,
+    createdAt: existing?.createdAt || updatedAt,
+    updatedAt,
+  };
+  const nextQuotes = [...quotes];
+  if (existingIndex >= 0) nextQuotes[existingIndex] = quote;
+  else nextQuotes.push(quote);
+
+  return { ...inquiry, vendorQuotes: nextQuotes, updatedAt };
+};
+
+export const calculateVendorQuoteTotals = (lineItems, quote) => {
+  const itemById = new Map((Array.isArray(lineItems) ? lineItems : []).map((item) => [item.id, item]));
+  let subtotalCents = 0;
+  let taxCents = 0;
+
+  for (const price of Array.isArray(quote?.items) ? quote.items : []) {
+    const item = itemById.get(price.itemId);
+    const quantity = Number(item?.quantity);
+    const rate = Number(price.rate);
+    const gstPercent = Number(price.gstPercent);
+    if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(rate) || rate < 0
+      || !Number.isFinite(gstPercent) || gstPercent < 0) continue;
+
+    const lineSubtotalCents = Math.round((quantity * rate + Number.EPSILON) * 100);
+    subtotalCents += lineSubtotalCents;
+    taxCents += Math.round((lineSubtotalCents * gstPercent / 100 + Number.EPSILON));
+  }
+
+  return {
+    subtotal: subtotalCents / 100,
+    tax: taxCents / 100,
+    total: (subtotalCents + taxCents) / 100,
+  };
+};
+
+export const lowestVendorRateForItem = (quotes, itemId) => {
+  let lowestRate = null;
+
+  for (const quote of Array.isArray(quotes) ? quotes : []) {
+    const price = (Array.isArray(quote?.items) ? quote.items : [])
+      .find((entry) => entry.itemId === itemId);
+    if (!price || price.rate === '' || price.rate == null) continue;
+
+    const rate = Number(price.rate);
+    if (Number.isFinite(rate) && rate >= 0 && (lowestRate === null || rate < lowestRate)) {
+      lowestRate = rate;
+    }
+  }
+
+  return lowestRate;
+};
+
+export const normalizeWhatsAppNumber = (value) => {
+  const input = String(value || '').trim();
+  const hasInternationalPrefix = /^(?:\+|00)/.test(input);
+  let digits = input.replace(/\D/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (!hasInternationalPrefix && digits.length === 10) digits = `91${digits}`;
+  else if (!hasInternationalPrefix && digits.length === 11 && digits.startsWith('0')) digits = `91${digits.slice(1)}`;
+  return digits.length >= 8 && digits.length <= 15 ? digits : null;
+};
+
+export const buildInquiryRequestMessage = (inquiry, selectedItems) => {
+  const lines = [
+    'MATERIAL INQUIRY',
+    `Requisition No.: ${inquiry.requisitionNumber || '—'}`,
+    `Date: ${inquiry.date || selectedItems[0]?.date || '—'}`,
+  ];
+  if (inquiry.notes) lines.push(`Reference: ${inquiry.notes}`);
+  lines.push('', 'Please provide your quotation for the following items:');
+
+  selectedItems.forEach((item, index) => {
+    lines.push(
+      `${index + 1}. ${item.itemName}`,
+      `   Quantity: ${item.quantity} ${item.unit}`
+    );
+    if (item.itemType === 'Branded' && item.brandName) lines.push(`   Brand: ${item.brandName}`);
+  });
+
+  lines.push(
+    '',
+    'Please include your unit rate, applicable GST percentage, availability, and delivery timeline.'
+  );
+  return lines.join('\n');
+};
+
 /**
  * Validate all inquiry line items.
  * Returns { valid: boolean, rowErrors: Array<Record<string, string>> }.
@@ -73,27 +178,21 @@ export const validateInquiryItems = (items) => {
   return { valid, rowErrors };
 };
 
-export const compactDateOf = (dateStr = localToday()) => {
-  const clean = String(dateStr || '').replace(/-/g, '');
-  return /^\d{8}$/.test(clean) ? clean : localToday().replace(/-/g, '');
-};
+const REQUISITION_NUMBER_MIN = 1_000_000_000n;
+const REQUISITION_NUMBER_RANGE = 9_000_000_000n;
+// This multiplier permutes the 10-digit number space; the persistent counter
+// selects each number once, even after its inquiry has been deleted.
+const REQUISITION_NUMBER_MULTIPLIER = 7_381_654_321n;
+const REQUISITION_NUMBER_OFFSET = 4_385_729_017n;
 
-export const formatRequisitionNumber = (dateStr, seq) => {
-  const ymd = compactDateOf(dateStr);
-  const num = Math.max(1, Math.trunc(Number(seq) || 1));
-  return `IRN-${ymd}-${String(num).padStart(4, '0')}`;
-};
-
-/**
- * Guarantees uniqueness against an existing set of requisition numbers.
- */
-export const buildUniqueRequisitionNumber = (dateStr, startingSeq, existingNumbers) => {
-  const existing = existingNumbers instanceof Set ? existingNumbers : new Set(existingNumbers || []);
-  let seq = Math.max(1, Math.trunc(Number(startingSeq) || 1));
-  let candidate = formatRequisitionNumber(dateStr, seq);
-  while (existing.has(candidate)) {
-    seq += 1;
-    candidate = formatRequisitionNumber(dateStr, seq);
+export const formatRequisitionNumber = (sequence) => {
+  const counter = Number(sequence);
+  if (!Number.isSafeInteger(counter) || counter < 1 || counter > 2_147_483_647) {
+    throw new RangeError('Could not generate a requisition number. Please contact support.');
   }
-  return candidate;
+
+  const offset = (
+    BigInt(counter - 1) * REQUISITION_NUMBER_MULTIPLIER + REQUISITION_NUMBER_OFFSET
+  ) % REQUISITION_NUMBER_RANGE;
+  return String(REQUISITION_NUMBER_MIN + offset);
 };

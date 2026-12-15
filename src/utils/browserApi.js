@@ -61,7 +61,7 @@ function sanitiseVendor(v) {
 const COLLECTIONS = new Set([
   'bills', 'clients', 'vendors', 'templates', 'products', 'expenses',
   'recurring', 'receipts', 'profiles', 'purchases', 'productions',
-  'purchase-orders', 'cash-book', 'debit-notes', 'bank-statements', 'stock-adjustments',
+  'purchase-orders', 'cash-book', 'debit-notes', 'bank-statements', 'stock-adjustments', 'inquiries',
 ]);
 
 export async function browserApiFetch(url, options = {}) {
