@@ -3,13 +3,20 @@ import { FileText, Download, Upload, ExternalLink, CheckCircle, ChevronDown, Che
 import { getAllBills, getAllExpenses, getAllPurchases, getProfile, getEnabledModules, getAllDebitNotes } from '../store';
 import { purchaseReturnsTax, netItc, rcmInward, splitRcmItc } from '../utils/debitNotes';
 import { purchaseLineTax } from '../utils/purchaseOrders';
-import { hsnTable, stripEmpty, lineTreatment, nilTable, expTable, exportNote, b2bInvType, docIssueSummary, docIssueDetails, cleanGstin, gstinFormatOk, hsnSplitFrom, hsnSummary, mergeHsnRows, hsnRowValue, hsnCsvRow, HSN_CSV_HEADERS, billIsInterstate, billSplit, isExportBill, hsnSign, ecoSummary } from '../utils/gstr1Json';
-import { formatCurrency, INVOICE_TYPES, getStateCode, formatDateGST, getFilingPeriod, getFYOptions, belongsToProfile, toCsvLine, isCancelledBill, b2clThreshold, GST_PORTAL_RATES, setOffITC, placeOfSupplyLabel, countsAsSales, parseLocalDate, isModuleEnabled, gstinChecksumOk } from '../utils';
+import { docIssueSummary, cleanGstin, gstinFormatOk, cleanHsn, hsnFormatOk, hsnSplitFrom, hsnSummary, mergeHsnRows, hsnRowValue, hsnCsvRow, HSN_CSV_HEADERS, gstr1Workbook, billIsInterstate, billSplit, isExportBill, ecoSummary } from '../utils/gstr1Json';
+import { formatCurrency, INVOICE_TYPES, getStateCode, formatDateGST, getFilingPeriod, getFYOptions, belongsToProfile, toCsvLine, isCancelledBill, GST_PORTAL_RATES, setOffITC, placeOfSupplyLabel, countsAsSales, parseLocalDate, isModuleEnabled, gstinChecksumOk } from '../utils';
 import { toast } from './Toast';
+// v1.10.88 - "See all" on the problems banners.
+import GstProblemsModal from './GstProblemsModal';
+import { askBulkEdit } from '../utils/openBulkEdit';
+import { record as recordHappyMoment } from '../utils/happyMoments';
+import { buildXlsxMulti } from '../utils/xlsx';
 import HelpButton from './HelpButton';
 import PageHeader, { BarButton } from './PageHeader';
 import { billInInr } from '../utils/fx';
 import { zeroRatedTotals, withoutZeroRated } from '../utils/lut';
+import { buildGstr1Json, gstr1Groups, nilRowsOf, exportWopay, billIsIntraUT, shortValueDocs } from '../utils/gstr1Build';
+import { cessNote, CESS_NIL_NOTE } from '../utils/gstRateRules';
 // v1.10.86 - (#175) a "2B only" row opens a purchase bill filled in from 2B.
 import { purchaseFromTwoB, putTwoBDraft, keepTwoBFile, keptTwoBFile, wantsBackToTwoB, clearBackToTwoB, twoBNoteCount } from '../utils/gstr2bBill';
 
@@ -83,13 +90,7 @@ function readFilingStatus(key) {
 
 // billSplit, billIsInterstate and isExportBill live in utils/gstr1Json.js so
 // the HSN summary (Table 12) can be tested; see v1.10.84 (#166) there.
-// v1.10.83 - SEZ "without payment" (SEWOP) only when the invoice charged no
-// tax. The LUT tick, or LUT words in the terms (old invoices; the export terms
-// preset has them), cannot make an invoice that charged IGST into SEWOP.
-// einvoice.js isLut uses the same rule.
-const TAX_KEYS = ['igst', 'cgst', 'sgst', 'utgst', 'rcmTaxIgst', 'rcmTaxCgst', 'rcmTaxSgst', 'rcmTaxUtgst'];
-const billIsLut = (bill) => (!!bill?.data?.invoiceOptions?.isLUT || /\bLUT\b|Letter of Undertaking/i.test(bill?.data?.customTerms || ''))
-  && !TAX_KEYS.some((k) => Number(bill?.data?.totals?.[k]) > 0);
+// billIsLut, exportWopay and the GSTR-1 JSON builder live in utils/gstr1Build.js (v1.10.88).
 
 function getTaxableAmount(totals) {
   return totals?.taxableAmount ?? ((totals?.subtotal || 0) - (totals?.totalDiscount || 0));
@@ -495,8 +496,8 @@ function StepList({ steps, title, doc }) {
       <div style={{ padding: '0.5rem 0' }}>
         {steps.map((step, i) => (
           <div key={i} style={{ borderBottom: i < steps.length - 1 ? '1px solid var(--border)' : 'none' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.7rem 1.25rem', cursor: 'pointer' }} onClick={() => setExpanded(p => ({ ...p, [i]: !p[i] }))}>
-              <button className="icon-btn" onClick={e => { e.stopPropagation(); setChecked(p => ({ ...p, [i]: !p[i] })); }}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.7rem 1.25rem', cursor: 'pointer' }} onClick={() => setExpanded(p => ({ ...p, [i]: !p[i] }))} title={expanded[i] ? 'Hide the details of this step' : 'Show the details of this step'}>
+              <button className="icon-btn" title={checked[i] ? 'Mark this step as not done' : 'Tick this step as done'} onClick={e => { e.stopPropagation(); setChecked(p => ({ ...p, [i]: !p[i] })); }}
                 style={{ color: checked[i] ? '#059669' : 'var(--text-muted)', background: checked[i] ? '#ecfdf5' : 'transparent', width: 26, height: 26, borderRadius: 6, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <CheckCircle size={16} />
               </button>
@@ -516,7 +517,9 @@ function StepList({ steps, title, doc }) {
 }
 
 // ========== Main Component ==========
-export default function GSTReturns({ onOpenPurchases } = {}) {
+export default function GSTReturns({ onOpenPurchases, onOpenInvoice, onOpenProducts } = {}) {
+  // v1.10.88 - "See all" on a problems banner: null, 'error' or 'warning'.
+  const [problemsOpen, setProblemsOpen] = useState(null);
   const [bills, setBills] = useState([]);
   // v1.10.74 - cancelled invoices, kept apart so they reach only the Table 13
   // document count (the portal wants them in "Cancelled"), never the tax tables.
@@ -668,14 +671,9 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
     [expenses, filterMode, fyFilter, quarterFilter, monthFilter, yearFilter]);
 
   // ========== Classification ==========
-  const creditNotes = filteredBills.filter(b => (b.invoiceType || 'tax-invoice') === 'credit-note');
-  const regularBills = filteredBills.filter(b => (b.invoiceType || 'tax-invoice') !== 'credit-note');
-  // v1.10.66 (#61) - exports (isExportBill, utils/gstr1Json.js) stay in
-  // regularBills, so the HSN and document summaries still include them.
-  const exportBills = regularBills.filter(isExportBill);
-  // v1.10.84 - an export is without payment (WOPAY) when it charged no IGST
-  // under a LUT: the zero-rated totals, or the LUT tick / LUT words with no tax.
-  const exportWopay = (bill) => !!bill.data?.totals?.lutZeroRated || billIsLut(bill);
+  // v1.10.88 - one grouping (utils/gstr1Build.js) for the screen, the CSV files
+  // and the JSON, so a bill is always in the same table.
+  const { creditNotes, exportBills, b2bRegular, b2cRegular, b2cLarge, b2cSmall } = gstr1Groups(filteredBills);
   // v1.10.83 - GSTR-1 Table 6A, in rupees (each invoice at its own rate). WPAY
   // = with payment of IGST, WOPAY = without (under a LUT).
   const exportRows = [...exportBills, ...noRateBills.filter(isExportBill)].map(b => {
@@ -689,46 +687,11 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
       value: t.total || 0, taxable: getTaxableAmount(t), igst: t.igst || 0, cess: t.cess || 0, missing: !!b.fxMissing,
     };
   });
-  const b2bRegular = regularBills.filter(b => b.data?.client?.gstin && !isExportBill(b));
-  const b2cRegular = regularBills.filter(b => !b.data?.client?.gstin && !isExportBill(b));
-  const b2cLarge = b2cRegular.filter(b => {
-    const isInter = billIsInterstate(b);
-    return isInter && (b.totalAmount || 0) > b2clThreshold(b.invoiceDate);
-  });
-  const b2cSmall = b2cRegular.filter(b => {
-    const isInter = billIsInterstate(b);
-    return !(isInter && (b.totalAmount || 0) > b2clThreshold(b.invoiceDate));
-  });
 
-  // v1.10.31 — Helper: is this bill intra-UT (business + client in same Union
-  // Territory without legislature)? Value comes from computeInvoiceTotals'
-  // `totals.isIntraUT` when available; falls back to state-code inspection
-  // for legacy bills computed before that flag existed.
-  const billIsIntraUT = (bill) => {
-    if (bill?.data?.totals?.isIntraUT) return true;
-    return false; // Legacy bills default to false — will treat as SGST which is safe
-  };
-
-  // v1.10.84 - each line's GST treatment (gstr1Json.lineTreatment): taxable
-  // lines go in B2B / B2C / exports as before; nil-rated, exempt and non-GST
-  // lines (0% lines, and bills of supply) go in Table 8 and GSTR-3B 3.1(c) /
-  // 3.1(e) instead. Bills of supply were in no table at all before.
-  const treatmentOf = (bill, item) => lineTreatment({
-    invoiceType: bill.invoiceType || 'tax-invoice', isExport: isExportBill(bill),
-    taxPercent: item.taxPercent, gstTreatment: item.gstTreatment,
-  });
-  const taxableLine = (bill) => (item) => treatmentOf(bill, item) === 'taxable';
+  // v1.10.84 - nil-rated, exempt and non-GST lines (0% lines, and bills of
+  // supply) go in Table 8 and GSTR-3B 3.1(c) / 3.1(e) (utils/gstr1Build.js).
   const supplyBills = allFilteredBills.filter(b => b.invoiceType === 'bill-of-supply' && !b.fxMissing);
-  const nilRows = [...filteredBills, ...supplyBills].flatMap(bill => (bill.data?.items || []).map(item => {
-    const treatment = treatmentOf(bill, item);
-    if (treatment === 'taxable') return null;
-    const isInter = billIsInterstate(bill);
-    const split = billSplit(bill, item, isInter, !!bill.data?.taxInclusive, billIsIntraUT(bill));
-    return {
-      interstate: isInter, b2b: !!bill.data?.client?.gstin, treatment,
-      txval: hsnSign(bill) * split.taxable, onTaxInvoice: bill.invoiceType !== 'bill-of-supply',
-    };
-  }).filter(Boolean));
+  const nilRows = nilRowsOf(filteredBills, supplyBills);
   const nilSum = (pred) => nilRows.filter(pred).reduce((t, r) => t + r.txval, 0);
 
   // ========== B2B Rows ==========
@@ -943,7 +906,7 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
   // ========== Validation Warnings ==========
   const warnings = [];
   noRateBills.forEach(bill => {
-    warnings.push({ type: 'error', msg: `Invoice ${bill.invoiceNumber} is in ${bill.currency || bill.data?.invoiceOptions?.currency} with no exchange rate, so it is left out of this return until you add the rate. Open it (Invoice Details → Currency): if its amounts are really in rupees (older versions could keep the last client's currency), set the currency to INR; otherwise enter the exchange rate.` });
+    warnings.push({ type: 'error', msg: `Invoice ${bill.invoiceNumber} is in ${bill.currency || bill.data?.invoiceOptions?.currency} with no exchange rate, so it is left out of this return until you add the rate. Open it (Invoice Details → Currency): if its amounts are really in rupees (older versions could keep the last client's currency), set the currency to INR; otherwise enter the exchange rate.`, bill });
   });
   filteredBills.forEach(bill => {
     const { client, items } = bill.data;
@@ -951,33 +914,37 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
     // tax ID (VAT, EIN...), and an export has no Indian state.
     if (isExportBill(bill)) {
       (items || []).forEach(item => {
-        if (!item.hsn || item.hsn === 'N/A') warnings.push({ type: 'warning', msg: `Invoice ${bill.invoiceNumber}: Item "${item.name || 'Unnamed'}" has no HSN/SAC code` });
+        if (!item.hsn || item.hsn === 'N/A') warnings.push({ type: 'warning', msg: `Invoice ${bill.invoiceNumber}: Item "${item.name || 'Unnamed'}" has no HSN/SAC code`, bill, hsn: true });
       });
       return;
     }
     // Official GSTIN format (gstinFormatOk); the GSTIN was cleaned on load (#141).
     if (client?.gstin && !gstinFormatOk(client.gstin)) {
-      warnings.push({ type: 'error', msg: `Invoice ${bill.invoiceNumber}: Invalid client GSTIN format — ${client.gstin}` });
+      warnings.push({ type: 'error', msg: `Invoice ${bill.invoiceNumber}: Invalid client GSTIN format — ${client.gstin}`, bill });
     }
     (items || []).forEach(item => {
       if (!item.hsn || item.hsn === 'N/A') {
-        warnings.push({ type: 'warning', msg: `Invoice ${bill.invoiceNumber}: Item "${item.name || 'Unnamed'}" has no HSN/SAC code` });
+        warnings.push({ type: 'warning', msg: `Invoice ${bill.invoiceNumber}: Item "${item.name || 'Unnamed'}" has no HSN/SAC code`, bill, hsn: true });
       }
     });
+    // v1.10.88 - cess on a document dated 1 Feb 2026 or later.
+    if ((items || []).some(item => cessNote({ cessPercent: item.cessPercent, date: bill.invoiceDate }))) {
+      warnings.push({ type: 'warning', msg: `Invoice ${bill.invoiceNumber}: charges cess. ${CESS_NIL_NOTE}`, bill });
+    }
     if (client?.gstin && !client?.state) {
-      warnings.push({ type: 'warning', msg: `Invoice ${bill.invoiceNumber}: Client ${client.name} has GSTIN but no State — Place of Supply may be wrong` });
+      warnings.push({ type: 'warning', msg: `Invoice ${bill.invoiceNumber}: Client ${client.name} has GSTIN but no State — Place of Supply may be wrong`, bill });
     }
     // v1.10.79 (#95) - an inter-state sale needs the buyer's state as place of
     // supply; the portal refuses an inter-state row whose state is your own.
     if (!client?.gstin && billIsInterstate(bill) && !isExportBill(bill) && countsAsSales(bill)) {
       const pos = getStateCode(bill.data?.details?.placeOfSupply || client?.state || '');
       if (!pos || pos === (getStateCode(profile.gstin || '') || getStateCode(profile.state || ''))) {
-        warnings.push({ type: 'error', msg: `Invoice ${bill.invoiceNumber}: inter-state sale to ${client?.name || 'an unregistered buyer'} without the buyer's state as Place of Supply. Open the invoice and set Place of Supply.` });
+        warnings.push({ type: 'error', msg: `Invoice ${bill.invoiceNumber}: inter-state sale to ${client?.name || 'an unregistered buyer'} without the buyer's state as Place of Supply. Open the invoice and set Place of Supply.`, bill });
       }
     }
   });
   if (!profile.gstin) {
-    warnings.push({ type: 'error', msg: 'Your business GSTIN is not set. Go to Settings → Company Details to add it.' });
+    warnings.push({ type: 'error', msg: 'Your business GSTIN is not set. Go to Settings → Business details to add it.' });
   }
   // v1.10.66 (#61) — exports are left out of the GSTR-1 file (see isExportBill).
   // Put first, so the three-message limit on the banner can never hide it.
@@ -986,6 +953,15 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
     // v1.10.84 - they are in the JSON file now (Table 6A).
     warnings.unshift({ type: 'warning', msg: `${exportBills.length} export invoice(s) (${listed}) are in Table 6A of the GSTR-1 file. For goods, add the shipping bill number, date and port code on the portal after uploading; their value is in GSTR-3B 3.1(b).` });
   }
+
+  // v1.10.88 - Open from the problems list: the invoice as saved (the list
+  // holds it converted to rupees, with its GSTIN tidied, so never that copy).
+  const openProblemInvoice = async (bill) => {
+    let saved = null;
+    try { saved = (await getAllBills()).find(b => b.id === bill.id); } catch { /* said below */ }
+    if (!saved) { toast(`Could not open invoice ${bill.invoiceNumber}. Try again.`, 'error'); return; }
+    onOpenInvoice(saved);
+  };
 
   // ========== Filing Period Key ==========
   const getPeriodKey = () => {
@@ -1046,21 +1022,25 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
   const isNilReturn = filteredBills.length === 0 && filteredExpenses.length === 0 && filteredPurchases.length === 0 && !hasReturns;
 
   // ========== CSV Exports ==========
+  // v1.10.87 (#227) - each GSTR-1 table's rows come from one builder
+  // ({ sheet, file, headers, rows }), used by its CSV button and by
+  // "All tables in one Excel", so both carry the same figures.
+  const b2bTable = () => ({ sheet: 'B2B', file: 'GSTR1_B2B_Invoices.csv',
+    headers: ['GSTIN/UIN', 'Receiver Name', 'Invoice Number', 'Invoice Date', 'Invoice Value', 'Place of Supply', 'Reverse Charge', 'Invoice Type', 'Supply Type', 'Taxable Value', 'CGST Amount', 'SGST Amount', 'IGST Amount'],
+    rows: b2bRegular.map(bill => {
+      const { client, totals, details } = bill.data;
+      const isInter = billIsInterstate(bill);
+      const pos = getStateCode(details?.placeOfSupply || client?.state || '');
+      return [client.gstin, client.name || bill.clientName || '', bill.invoiceNumber || '', formatDateGST(bill.invoiceDate), (totals?.total || 0).toFixed(2), placeOfSupplyLabel(pos), 'N', 'Regular', isInter ? 'Inter State' : 'Intra State', getTaxableAmount(totals).toFixed(2), isInter ? 0 : (totals?.cgst || 0).toFixed(2), isInter ? 0 : ((totals?.sgst || 0) + (totals?.utgst || 0)).toFixed(2), isInter ? (totals?.igst || 0).toFixed(2) : 0];
+    }) });
   const exportB2B = () => {
     if (b2bRows.length === 0) { toast('No B2B data to export', 'warning'); return; }
-    downloadCSV('GSTR1_B2B_Invoices.csv',
-      ['GSTIN/UIN', 'Receiver Name', 'Invoice Number', 'Invoice Date', 'Invoice Value', 'Place of Supply', 'Reverse Charge', 'Invoice Type', 'Supply Type', 'Taxable Value', 'CGST Amount', 'SGST Amount', 'IGST Amount'],
-      b2bRegular.map(bill => {
-        const { client, totals, details } = bill.data;
-        const isInter = billIsInterstate(bill);
-        const pos = getStateCode(details?.placeOfSupply || client?.state || '');
-        return [client.gstin, client.name || bill.clientName || '', bill.invoiceNumber || '', formatDateGST(bill.invoiceDate), (totals?.total || 0).toFixed(2), placeOfSupplyLabel(pos), 'N', 'Regular', isInter ? 'Inter State' : 'Intra State', getTaxableAmount(totals).toFixed(2), isInter ? 0 : (totals?.cgst || 0).toFixed(2), isInter ? 0 : ((totals?.sgst || 0) + (totals?.utgst || 0)).toFixed(2), isInter ? (totals?.igst || 0).toFixed(2) : 0];
-      }));
+    const t = b2bTable();
+    downloadCSV(t.file, t.headers, t.rows);
     toast('B2B CSV downloaded — matches GSTR-1 Table 4A format', 'success');
   };
 
-  const exportB2C = () => {
-    if (b2cRates.length === 0 && b2cLarge.length === 0) { toast('No B2C data to export', 'warning'); return; }
+  const b2csTable = () => {
     const b2csData = {};
     b2cSmall.forEach(bill => {
       const { profile: prof, client, items, details } = bill.data;
@@ -1076,58 +1056,81 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
         b2csData[key].cess = (b2csData[key].cess || 0) + split.cess;
       });
     });
-    downloadCSV('GSTR1_B2C_Small.csv', ['Type', 'Place of Supply', 'Rate', 'Taxable Value', 'CGST Amount', 'SGST Amount', 'IGST Amount', 'Cess Amount'],
-      Object.values(b2csData).map(d => [d.splyType === 'INTER' ? 'Inter State' : 'Intra State', placeOfSupplyLabel(d.pos), d.rate + '%', d.taxable.toFixed(2), d.cgst.toFixed(2), d.sgst.toFixed(2), d.igst.toFixed(2), (d.cess || 0).toFixed(2)]));
-    if (b2cLarge.length > 0) {
-      downloadCSV('GSTR1_B2C_Large.csv', ['Invoice Number', 'Invoice Date', 'Invoice Value', 'Place of Supply', 'Taxable Value', 'IGST Amount', 'Cess Amount'],
-        b2cLarge.map(bill => { const { client, totals, details } = bill.data; const pos = getStateCode(details?.placeOfSupply || client?.state || ''); return [bill.invoiceNumber, formatDateGST(bill.invoiceDate), (totals?.total || 0).toFixed(2), placeOfSupplyLabel(pos), getTaxableAmount(totals).toFixed(2), (totals?.igst || 0).toFixed(2), (totals?.cess || 0).toFixed(2)]; }));
-    }
+    return { sheet: 'B2CS', file: 'GSTR1_B2C_Small.csv',
+      headers: ['Type', 'Place of Supply', 'Rate', 'Taxable Value', 'CGST Amount', 'SGST Amount', 'IGST Amount', 'Cess Amount'],
+      rows: Object.values(b2csData).map(d => [d.splyType === 'INTER' ? 'Inter State' : 'Intra State', placeOfSupplyLabel(d.pos), d.rate + '%', d.taxable.toFixed(2), d.cgst.toFixed(2), d.sgst.toFixed(2), d.igst.toFixed(2), (d.cess || 0).toFixed(2)]) };
+  };
+  const b2clTable = () => ({ sheet: 'B2CL', file: 'GSTR1_B2C_Large.csv',
+    headers: ['Invoice Number', 'Invoice Date', 'Invoice Value', 'Place of Supply', 'Taxable Value', 'IGST Amount', 'Cess Amount'],
+    rows: b2cLarge.map(bill => { const { client, totals, details } = bill.data; const pos = getStateCode(details?.placeOfSupply || client?.state || ''); return [bill.invoiceNumber, formatDateGST(bill.invoiceDate), (totals?.total || 0).toFixed(2), placeOfSupplyLabel(pos), getTaxableAmount(totals).toFixed(2), (totals?.igst || 0).toFixed(2), (totals?.cess || 0).toFixed(2)]; }) });
+  const exportB2C = () => {
+    if (b2cRates.length === 0 && b2cLarge.length === 0) { toast('No B2C data to export', 'warning'); return; }
+    const small = b2csTable();
+    downloadCSV(small.file, small.headers, small.rows);
+    if (b2cLarge.length > 0) { const t = b2clTable(); downloadCSV(t.file, t.headers, t.rows); }
     toast('B2C CSV downloaded', 'success');
   };
 
+  // v1.10.84 (#166) - from the May 2025 return the portal takes Table 12 as
+  // two lists, so the CSV comes as two files (a list with no rows is left
+  // out). Earlier periods keep the one combined file.
+  const hsnTables = () => (!hsnSplit
+    ? [{ sheet: 'HSN', file: 'GSTR1_HSN_Summary.csv', headers: HSN_CSV_HEADERS, rows: mergeHsnRows(hsnRows).map(hsnCsvRow) }]
+    : [['B2B', hsnB2B], ['B2C', hsnB2C]].map(([part, rows]) => ({ sheet: `HSN ${part}`, file: `GSTR1_HSN_${part}.csv`, headers: HSN_CSV_HEADERS, rows: rows.map(hsnCsvRow) })));
   const exportHSN = () => {
     if (hsnRows.length === 0) { toast('No HSN data', 'warning'); return; }
-    // v1.10.84 (#166) - from the May 2025 return the portal takes Table 12 as
-    // two lists, so the CSV comes as two files (a list with no rows is left
-    // out). Earlier periods keep the one combined file.
-    if (!hsnSplit) {
-      downloadCSV('GSTR1_HSN_Summary.csv', HSN_CSV_HEADERS, mergeHsnRows(hsnRows).map(hsnCsvRow));
-    } else {
-      [['B2B', hsnB2B], ['B2C', hsnB2C]].forEach(([part, rows]) => {
-        if (rows.length) downloadCSV(`GSTR1_HSN_${part}.csv`, HSN_CSV_HEADERS, rows.map(hsnCsvRow));
-      });
-    }
+    hsnTables().forEach(t => { if (t.rows.length) downloadCSV(t.file, t.headers, t.rows); });
     toast(hsnSplit ? 'HSN CSV downloaded - B2B and B2C files, GSTR-1 Table 12 format' : 'HSN CSV downloaded - GSTR-1 Table 12 format', 'success');
   };
 
+  const cdnrTable = () => ({ sheet: 'CDNR', file: 'GSTR1_CDNR.csv',
+    headers: ['GSTIN/UIN', 'Receiver Name', 'Note Number', 'Note Date', 'Note Type', 'Place of Supply', 'Reverse Charge', 'Note Value', 'Taxable Value', 'IGST Amount', 'CGST Amount', 'SGST Amount'],
+    rows: creditNotes.filter(b => b.data?.client?.gstin).map(bill => { const { client, totals } = bill.data; const isInter = billIsInterstate(bill); const pos = getStateCode(bill.data.details?.placeOfSupply || client?.state || ''); return [client.gstin, client.name || bill.clientName, bill.invoiceNumber, formatDateGST(bill.invoiceDate), 'C', pos, 'N', (totals?.total || 0).toFixed(2), getTaxableAmount(totals).toFixed(2), isInter ? (totals?.igst || 0).toFixed(2) : '0.00', isInter ? '0.00' : (totals?.cgst || 0).toFixed(2), isInter ? '0.00' : ((totals?.sgst || 0) + (totals?.utgst || 0)).toFixed(2)]; }) });
+  const cdnurTable = () => ({ sheet: 'CDNUR', file: 'GSTR1_CDNUR.csv',
+    headers: ['Note Number', 'Note Date', 'Note Type', 'Place of Supply', 'Note Value', 'Taxable Value', 'IGST Amount', 'Cess Amount'],
+    rows: creditNotes.filter(b => !b.data?.client?.gstin).map(bill => { const { client, totals } = bill.data; const pos = getStateCode(bill.data.details?.placeOfSupply || client?.state || ''); return [bill.invoiceNumber, formatDateGST(bill.invoiceDate), 'C', pos, (totals?.total || 0).toFixed(2), getTaxableAmount(totals).toFixed(2), (totals?.igst || 0).toFixed(2), (totals?.cess || 0).toFixed(2)]; }) });
   const exportCDNR = () => {
-    const cdnrBills = creditNotes.filter(b => b.data?.client?.gstin);
-    const cdnurBills = creditNotes.filter(b => !b.data?.client?.gstin);
-    if (cdnrBills.length === 0 && cdnurBills.length === 0) { toast('No Credit Notes', 'warning'); return; }
-    if (cdnrBills.length > 0) {
-      downloadCSV('GSTR1_CDNR.csv', ['GSTIN/UIN', 'Receiver Name', 'Note Number', 'Note Date', 'Note Type', 'Place of Supply', 'Reverse Charge', 'Note Value', 'Taxable Value', 'IGST Amount', 'CGST Amount', 'SGST Amount'],
-        cdnrBills.map(bill => { const { client, totals } = bill.data; const isInter = billIsInterstate(bill); const pos = getStateCode(bill.data.details?.placeOfSupply || client?.state || ''); return [client.gstin, client.name || bill.clientName, bill.invoiceNumber, formatDateGST(bill.invoiceDate), 'C', pos, 'N', (totals?.total || 0).toFixed(2), getTaxableAmount(totals).toFixed(2), isInter ? (totals?.igst || 0).toFixed(2) : '0.00', isInter ? '0.00' : (totals?.cgst || 0).toFixed(2), isInter ? '0.00' : ((totals?.sgst || 0) + (totals?.utgst || 0)).toFixed(2)]; }));
-    }
-    if (cdnurBills.length > 0) {
-      downloadCSV('GSTR1_CDNUR.csv', ['Note Number', 'Note Date', 'Note Type', 'Place of Supply', 'Note Value', 'Taxable Value', 'IGST Amount', 'Cess Amount'],
-        cdnurBills.map(bill => { const { client, totals } = bill.data; const pos = getStateCode(bill.data.details?.placeOfSupply || client?.state || ''); return [bill.invoiceNumber, formatDateGST(bill.invoiceDate), 'C', pos, (totals?.total || 0).toFixed(2), getTaxableAmount(totals).toFixed(2), (totals?.igst || 0).toFixed(2), (totals?.cess || 0).toFixed(2)]; }));
-    }
+    const tables = [cdnrTable(), cdnurTable()].filter(t => t.rows.length);
+    if (tables.length === 0) { toast('No Credit Notes', 'warning'); return; }
+    tables.forEach(t => downloadCSV(t.file, t.headers, t.rows));
     toast('Credit Notes exported', 'success');
   };
 
+  const exportsTable = () => ({ sheet: 'EXP', file: 'GSTR1_Exports_6A.csv',
+    headers: ['Export Type', 'Invoice Number', 'Invoice Date', 'Invoice Value (INR)', 'Rate', 'Taxable Value (INR)', 'IGST (INR)', 'Cess (INR)', 'Client', 'Country', 'Currency', 'Exchange Rate'],
+    // An invoice with no rate has no rupee figures yet: left out (it is listed as an error).
+    rows: exportRows.filter(r => !r.missing).map(r => [r.type, r.invoiceNo, formatDateGST(r.date), r.value.toFixed(2), r.rates, r.taxable.toFixed(2), r.igst.toFixed(2), r.cess.toFixed(2), r.client, r.country, r.currency, r.missing ? 'MISSING' : r.fxRate]) });
   const exportExports = () => {
     if (exportRows.length === 0) { toast('No export invoices', 'warning'); return; }
-    downloadCSV('GSTR1_Exports_6A.csv', ['Export Type', 'Invoice Number', 'Invoice Date', 'Invoice Value (INR)', 'Rate', 'Taxable Value (INR)', 'IGST (INR)', 'Cess (INR)', 'Client', 'Country', 'Currency', 'Exchange Rate'],
-      // An invoice with no rate has no rupee figures yet: left out (it is listed as an error).
-      exportRows.filter(r => !r.missing).map(r => [r.type, r.invoiceNo, formatDateGST(r.date), r.value.toFixed(2), r.rates, r.taxable.toFixed(2), r.igst.toFixed(2), r.cess.toFixed(2), r.client, r.country, r.currency, r.missing ? 'MISSING' : r.fxRate]));
+    const t = exportsTable();
+    downloadCSV(t.file, t.headers, t.rows);
     toast('Exports (Table 6A) CSV downloaded', 'success');
   };
 
+  const docsTable = () => ({ sheet: 'DOCS', file: 'GSTR1_Doc_Summary.csv',
+    headers: ['Document Type', 'Sr. No. From', 'Sr. No. To', 'Total Number', 'Cancelled'],
+    rows: Object.entries(docSummary).map(([, d]) => [d.type, d.from, d.to, d.total, d.cancelled]) });
   const exportDocSummary = () => {
     if (Object.keys(docSummary).length === 0) { toast('No documents', 'warning'); return; }
-    downloadCSV('GSTR1_Doc_Summary.csv', ['Document Type', 'Sr. No. From', 'Sr. No. To', 'Total Number', 'Cancelled'],
-      Object.entries(docSummary).map(([, d]) => [d.type, d.from, d.to, d.total, d.cancelled]));
+    const t = docsTable();
+    downloadCSV(t.file, t.headers, t.rows);
     toast('Document Summary CSV downloaded', 'success');
+  };
+
+  // v1.10.87 (#227) - every GSTR-1 table in one Excel file, one sheet each
+  // (a table with no rows is left out), after a Summary sheet.
+  const exportGSTR1Excel = () => {
+    const tables = [b2bTable(), b2clTable(), b2csTable(), ...hsnTables(), cdnrTable(), cdnurTable(), exportsTable(), docsTable()].filter(t => t.rows.length);
+    if (tables.length === 0) { toast('No GSTR-1 data for this period', 'warning'); return; }
+    const gstin = profile.gstin || '';
+    const fp = getReturnPeriod();
+    const sheets = gstr1Workbook(tables, { gstin, fp, business: profile.businessName || '' });
+    const blob = new Blob([buildXlsxMulti(sheets)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = `GSTR1_${gstin || 'export'}_${fp}.xlsx`; a.click();
+    URL.revokeObjectURL(url);
+    toast(`GSTR-1 Excel downloaded - ${tables.length} sheet${tables.length === 1 ? '' : 's'} and a Summary`, 'success');
+    recordHappyMoment('gstr1'); // v1.10.88 - a one-time thank-you on the Dashboard
   };
 
   const exportGSTR3B = () => {
@@ -1232,7 +1235,8 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = `GSTR3B_${gstin || 'export'}_${ret_period}.json`; a.click();
     URL.revokeObjectURL(url);
-    toast('GSTR-3B JSON exported — upload to GST portal offline tool', 'success');
+    // v1.10.88 - Table 3 is filled and locked by the portal from GSTR-1.
+    toast('GSTR-3B JSON exported. The portal fills Table 3 (and 3.2) from your GSTR-1 and locks it: check the app’s Table 3 figures against the portal.', 'success', 9000);
   };
 
   // v1.10.43 — GSTR portal validation pre-flight. Reported: users
@@ -1268,7 +1272,7 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
     // v1.10.83 - an invoice in another currency without a rate would go into
     // the HSN summary in dollars as if they were rupees.
     // v1.10.83 (#133) - things the portal refuses the whole file for.
-    if (!profile.gstin) blocked.push('Your business GSTIN is not set (Settings → Company).');
+    if (!profile.gstin) blocked.push('Your business GSTIN is not set (Settings → Business).');
     if (filterMode === 'fy') blocked.push('A GSTR-1 file is for one month (or one quarter if you file quarterly). Choose Month or Quarter above.');
     const noPos = bills.filter(b => (b.data?.client?.gstin || billIsInterstate(b)) && !isExportBill(b)
       && !getStateCode(b.data?.details?.placeOfSupply || b.data?.client?.state || ''));
@@ -1303,23 +1307,37 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
     }
 
     // HSN min-digit gate (Table 12 mandatory since Jan-2025). We only
-    // WARN here — we still filter the offenders out of hsn.data below
-    // so the file uploads. This lets users move forward while nudging
-    // them to fix the source products.
+    // WARN here: a line with no HSN is left out of Table 12 (hsnSummary);
+    // the others are written as they are. This lets users move forward
+    // while nudging them to fix the source products.
+    // v1.10.88 - and an HSN that is not 4, 6 or 8 digits (a 5-digit or
+    // 2-digit code, letters): no such code is in the portal's HSN list, so
+    // Table 12 refuses it (HSN is chosen from that list from the May 2025
+    // return, GSTN advisory). Spaces and dots are taken out (cleanHsn).
     let missingHsnItemCount = 0;
     let shortHsnItemCount = 0;
+    let badHsnItemCount = 0;
     bills.forEach(bill => {
       (bill.data?.items || []).forEach(item => {
-        const hsn = String(item.hsn || '').trim();
+        const hsn = cleanHsn(item.hsn);
         if (!hsn || hsn === 'N/A') missingHsnItemCount += 1;
-        else if (hsn.replace(/\D/g, '').length < minHsnDigits) shortHsnItemCount += 1;
+        else if (!hsnFormatOk(hsn)) badHsnItemCount += 1;
+        else if (hsn.length < minHsnDigits) shortHsnItemCount += 1;
       });
     });
     if (missingHsnItemCount > 0) {
       warnings.push(`${missingHsnItemCount} item(s) have no HSN — dropped from HSN summary. GSTR-1 Table 12 requires an HSN per item.`);
     }
+    if (badHsnItemCount > 0) {
+      warnings.push(`${badHsnItemCount} item(s) have an HSN/SAC that is not 4, 6 or 8 digits. The portal will refuse those Table 12 rows: correct the HSN on the product.`);
+    }
     if (shortHsnItemCount > 0) {
       warnings.push(`${shortHsnItemCount} item(s) have HSN shorter than ${minHsnDigits} digits (required for ${aatoAbove5Cr ? '>' : '≤'}₹5 Cr AATO). Portal may reject.`);
+    }
+    // v1.10.88 - cess on a document dated 1 Feb 2026 or later (not blocking).
+    const cessBills = bills.filter(b => (b.data?.items || []).some(item => cessNote({ cessPercent: item.cessPercent, date: b.invoiceDate })));
+    if (cessBills.length > 0) {
+      warnings.push(`${cessBills.length} invoice(s) charge cess (${cessBills.slice(0, 3).map(b => b.invoiceNumber).join(', ')}). ${CESS_NIL_NOTE}`);
     }
 
     return { blocked, warnings };
@@ -1341,184 +1359,15 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
 
     const gstin = profile.gstin || '';
     const fp = getReturnPeriod();
-
-    const b2bMap = {};
-    b2bRegular.forEach(bill => {
-      const { client, totals, items, details } = bill.data;
-      const ctin = client.gstin;
-      const isInter = billIsInterstate(bill);
-      const isIntraUT = billIsIntraUT(bill);
-      const isRcm = !!bill.data?.invoiceOptions?.reverseCharge;
-      const pos = getStateCode(details?.placeOfSupply || client?.state || '');
-      const rateMap = {};
-      (items || []).filter(taxableLine(bill)).forEach(item => {
-        const rate = item.taxPercent || 0;
-        if (!rateMap[rate]) rateMap[rate] = { txval: 0, iamt: 0, camt: 0, samt: 0, csamt: 0 };
-        // v1.10.31 — GST-C2/H7: pass isIntraUT so UTGST folds into SGST bucket.
-        const split = billSplit(bill, item, isInter, !!bill.data?.taxInclusive, isIntraUT);
-        rateMap[rate].txval += split.taxable;
-        rateMap[rate].iamt += split.igst;
-        rateMap[rate].camt += split.cgst;
-        rateMap[rate].samt += split.sgst + split.utgst;
-        rateMap[rate].csamt += split.cess;
-      });
-      const rchrg = isRcm ? 'Y' : 'N';
-      const isSEZ = !!client?.isSEZ;
-      // v1.10.31 — GST-M3 + L5: `isLUT` now uses explicit flag first, term-
-      // scanning fallback for legacy bills (was false-positive on "no LUT
-      // applicable" text). Also GST-M9: SEZ + RCM combination — GSTN rejects
-      // SEWP/SEWOP with rchrg='Y'. Coerce inv_typ to 'R' if rchrg='Y'.
-      const isLUT = billIsLut(bill);
-      // v1.10.84 - deemed exports (the client's tick) are DE.
-      const invType = b2bInvType({ deemedExport: !!client?.isDeemedExport, rcm: isRcm, sez: isSEZ, lut: isLUT });
-      // An invoice whose lines are all nil-rated / exempt is only in Table 8.
-      if (!Object.keys(rateMap).length) return;
-      if (!b2bMap[ctin]) b2bMap[ctin] = { ctin, inv: [] };
-      // v1.10.31 — GST-C1: `val` per-invoice for RCM must reconcile with
-      // per-rate iamt/camt/samt/csamt. When RCM, computeInvoiceTotals excludes
-      // tax from `total`, but the per-rate map STILL emits the notional tax.
-      // Portal validation requires `val ≈ txval + iamt + camt + samt + csamt`.
-      // For RCM, we emit val inclusive of notional tax so both sides balance.
-      // Also GST-H5: subtract round-off from val so per-rate sum matches.
-      const rateTotal = Object.values(rateMap).reduce((s, d) => s + d.txval + d.iamt + d.camt + d.samt + d.csamt, 0);
-      const val = isRcm ? round2(rateTotal) : round2((totals?.total || 0) - (totals?.roundOff || 0));
-      b2bMap[ctin].inv.push({
-        inum: bill.invoiceNumber, idt: formatDateGST(bill.invoiceDate), val, pos, rchrg, inv_typ: invType,
-        itms: Object.entries(rateMap).map(([rt, d], i) => ({ num: i + 1, itm_det: { rt: Number(rt), txval: round2(d.txval), iamt: round2(d.iamt), camt: round2(d.camt), samt: round2(d.samt), csamt: round2(d.csamt) } })),
-      });
-    });
-
-    // v1.10.83 (#133) - credit notes to buyers without a GSTIN (not exports):
-    // a large inter-state one goes in Table 9B (cdnur, as B2CL); the rest
-    // reduce their B2CS row, as the portal expects (and as GSTR-3B and the HSN
-    // summary already do). typ "OE" (not e-commerce) on every B2CS row.
-    const unregNotes = creditNotes.filter(b => !b.data?.client?.gstin && !isExportBill(b));
-    const isLargeNote = (b) => billIsInterstate(b) && (b.totalAmount || 0) > b2clThreshold(b.invoiceDate);
-    const b2csMap = {};
-    const addB2cs = (bill, sign) => {
-      const { profile: prof, client, items, details } = bill.data;
-      const isInter = billIsInterstate(bill);
-      const isIntraUT = billIsIntraUT(bill);
-      const pos = getStateCode(details?.placeOfSupply || client?.state || prof?.state || '');
-      const splyTy = isInter ? 'INTER' : 'INTRA';
-      (items || []).filter(taxableLine(bill)).forEach(item => {
-        const rate = Number(item.taxPercent) || 0; const key = `${splyTy}_${pos}_${rate}`;
-        if (!b2csMap[key]) b2csMap[key] = { sply_ty: splyTy, pos, typ: 'OE', rt: rate, txval: 0, iamt: 0, camt: 0, samt: 0, csamt: 0 };
-        const split = billSplit(bill, item, isInter, !!bill.data?.taxInclusive, isIntraUT);
-        b2csMap[key].txval += sign * split.taxable;
-        b2csMap[key].iamt += sign * split.igst;
-        b2csMap[key].camt += sign * split.cgst;
-        b2csMap[key].samt += sign * (split.sgst + split.utgst); // v1.10.31 — UTGST folded
-        b2csMap[key].csamt += sign * split.cess; // v1.10.31 — cess from split
-      });
-    };
-    b2cSmall.forEach(bill => addB2cs(bill, 1));
-    unregNotes.filter(b => !isLargeNote(b)).forEach(bill => addB2cs(bill, -1));
-    const cdnurArr = unregNotes.filter(isLargeNote).map(bill => {
-      const { client, totals, items, details } = bill.data;
-      const rateMap = {};
-      (items || []).filter(taxableLine(bill)).forEach(item => {
-        const rate = Number(item.taxPercent) || 0; if (!rateMap[rate]) rateMap[rate] = { txval: 0, iamt: 0, csamt: 0 };
-        const split = billSplit(bill, item, true, !!bill.data?.taxInclusive);
-        rateMap[rate].txval += split.taxable; rateMap[rate].iamt += split.igst; rateMap[rate].csamt += split.cess;
-      });
-      if (!Object.keys(rateMap).length) return null;
-      return { typ: 'B2CL', ntty: 'C', nt_num: bill.invoiceNumber, nt_dt: formatDateGST(bill.invoiceDate), val: round2(totals?.total || 0),
-        pos: getStateCode(details?.placeOfSupply || client?.state || ''),
-        itms: Object.entries(rateMap).map(([rt, d], i) => ({ num: i + 1, itm_det: { rt: Number(rt), txval: round2(d.txval), iamt: round2(d.iamt), csamt: round2(d.csamt) } })) };
-    }).filter(Boolean);
-    // v1.10.84 - Table 6A: export invoices; their credit notes go in cdnur as
-    // EXPWP / EXPWOP. They were left for the user to type in by hand.
-    const exportLines = (bill) => (bill.data?.items || []).map(item => {
-      const split = billSplit(bill, item, true, !!bill.data?.taxInclusive);
-      return { rt: Number(item.taxPercent) || 0, txval: split.taxable, iamt: split.igst, csamt: split.cess };
-    });
-    const expArr = expTable(exportBills.map(bill => ({
-      inum: bill.invoiceNumber, idt: formatDateGST(bill.invoiceDate), val: bill.data?.totals?.total || 0,
-      wopay: exportWopay(bill), lines: exportLines(bill),
-    })));
-    creditNotes.filter(isExportBill).forEach(bill => cdnurArr.push(exportNote({
-      nt_num: bill.invoiceNumber, nt_dt: formatDateGST(bill.invoiceDate), val: bill.data?.totals?.total || 0,
-      wopay: exportWopay(bill), lines: exportLines(bill),
-    })));
-    const b2csArr = Object.values(b2csMap).map(d => ({ ...d, txval: round2(d.txval), iamt: round2(d.iamt), camt: round2(d.camt), samt: round2(d.samt), csamt: round2(d.csamt) }));
-
-    const b2clMap = {};
-    b2cLarge.forEach(bill => {
-      const { client, totals, items, details } = bill.data;
-      const pos = getStateCode(details?.placeOfSupply || client?.state || '');
-      const rateMap = {};
-      (items || []).filter(taxableLine(bill)).forEach(item => {
-        const rate = item.taxPercent || 0; if (!rateMap[rate]) rateMap[rate] = { txval: 0, iamt: 0, csamt: 0 };
-        // P1 #23: pass taxInclusive as 3rd arg. Pre-v1.6.8 this was omitted
-        // so tax-inclusive B2CL bills inflated taxable + IGST values.
-        const split = billSplit(bill, item, true, !!bill.data?.taxInclusive);
-        rateMap[rate].txval += split.taxable; rateMap[rate].iamt += split.igst;
-        rateMap[rate].csamt += split.cess; // rounded per line, as on the invoice
-      });
-      if (!Object.keys(rateMap).length) return;
-      if (!b2clMap[pos]) b2clMap[pos] = { pos, inv: [] };
-      b2clMap[pos].inv.push({ inum: bill.invoiceNumber, idt: formatDateGST(bill.invoiceDate), val: round2(totals?.total || 0), itms: Object.entries(rateMap).map(([rt, d], i) => ({ num: i + 1, itm_det: { rt: Number(rt), txval: round2(d.txval), iamt: round2(d.iamt), csamt: round2(d.csamt) } })) });
-    });
-
-    const cdnrMap = {};
-    creditNotes.filter(b => b.data?.client?.gstin && !isExportBill(b)).forEach(bill => {
-      const { client, totals, items, details } = bill.data;
-      const ctin = client.gstin;
-      const isInter = billIsInterstate(bill);
-      const pos = getStateCode(details?.placeOfSupply || client?.state || '');
-      const rateMap = {};
-      (items || []).filter(taxableLine(bill)).forEach(item => {
-        const rate = item.taxPercent || 0; if (!rateMap[rate]) rateMap[rate] = { txval: 0, iamt: 0, camt: 0, samt: 0, csamt: 0 };
-        // UTGST goes in samt, as for B2B (it was dropped for intra-UT notes).
-        const split = billSplit(bill, item, isInter, !!bill.data?.taxInclusive, billIsIntraUT(bill));
-        rateMap[rate].txval += split.taxable; rateMap[rate].iamt += split.igst; rateMap[rate].camt += split.cgst; rateMap[rate].samt += split.sgst + split.utgst;
-        rateMap[rate].csamt += split.cess;
-      });
-      // Same rchrg / inv_typ derivation as B2B — credit notes carry the same
-      // classification as the original supply (P1 #11, #12, #13).
-      const rchrg = bill.data?.invoiceOptions?.reverseCharge ? 'Y' : 'N';
-      const isSEZ = !!client?.isSEZ;
-      // v1.10.83 - same rules as B2B: the LUT tick first, "LUT" as a word, and
-      // SEZ with reverse charge filed as R.
-      const isLUT = billIsLut(bill);
-      const invType = b2bInvType({ deemedExport: !!client?.isDeemedExport, rcm: rchrg === 'Y', sez: isSEZ, lut: isLUT });
-      if (!Object.keys(rateMap).length) return;
-      if (!cdnrMap[ctin]) cdnrMap[ctin] = { ctin, nt: [] };
-      cdnrMap[ctin].nt.push({ ntty: 'C', nt_num: bill.invoiceNumber, nt_dt: formatDateGST(bill.invoiceDate), val: round2(totals?.total || 0), pos, rchrg, inv_typ: invType,
-        itms: Object.entries(rateMap).map(([rt, d], i) => ({ num: i + 1, itm_det: { rt: Number(rt), txval: round2(d.txval), iamt: round2(d.iamt), camt: round2(d.camt), samt: round2(d.samt), csamt: round2(d.csamt) } })) });
-    });
-
-    // v1.10.43 - the portal rejects an HSN of 'N/A' or blank, so hsnSummary
-    // leaves those lines out; the pre-flight warning told the user how many.
+    // v1.10.88 - built in utils/gstr1Build.js (checked by scripts/gst-json-validate.mjs).
+    const gstr1 = buildGstr1Json({ gstin, fp, bills: filteredBills, supplyBills, docBills: [...allFilteredBills, ...cancelledInPeriod] });
     const unknownUnitCount = hsnSum.customUnit;
-
-    const docDet = docIssueDetails(docSummary);
-
-    // v1.10.83 (#133) - as India Compliance writes it (accepted by the portal):
-    // gstin, fp, version and hash, then the tables. The turnover fields gt /
-    // cur_gt were only for 2017-18 returns and are no longer sent. Blank values
-    // and empty tables are removed: the portal rejects them.
-    const gstr1 = stripEmpty({
-      gstin, fp,
-      version: 'GST3.1.6',
-      hash: 'hash',
-      b2b: Object.values(b2bMap), b2cs: b2csArr,
-      b2cl: Object.values(b2clMap),
-      cdnr: Object.values(cdnrMap),
-      cdnur: cdnurArr,
-      exp: expArr,
-      nil: nilTable(nilRows),
-      hsn: hsnTable(hsnRows, fp),
-      doc_issue: { doc_det: docDet },
-      // v1.10.86 (#209) - Table 14(a); left out when no invoice names an operator.
-      supeco: { clttx: ecoRows },
-    });
 
     const blob = new Blob([JSON.stringify(gstr1, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = `GSTR1_${gstin || 'export'}_${fp}.json`; a.click();
     URL.revokeObjectURL(url);
+    recordHappyMoment('gstr1'); // v1.10.88 - a one-time thank-you on the Dashboard
 
     // Collect any lossy warnings (from pre-flight + UQC fallback) into
     // a single toast so the user knows what to fix at source without
@@ -1526,6 +1375,12 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
     const postWarnings = [...warnings];
     if (unknownUnitCount > 0) {
       postWarnings.push(`${unknownUnitCount} item(s) used a custom unit and were exported as UQC 'OTH'.`);
+    }
+    // v1.10.88 - the portal refuses a document worth less than its taxable
+    // value + GST (usually a whole-bill discount taken after GST).
+    const short = shortValueDocs(gstr1);
+    if (short.length > 0) {
+      postWarnings.push(`${short.length} document(s) (${short.slice(0, 3).join(', ')}${short.length > 3 ? ', …' : ''}) are worth less than their taxable value + GST, so the portal will refuse them. This happens with a discount taken after GST: open each, set the discount to Before GST and save.`);
     }
     if (postWarnings.length > 0) {
       toast(`GSTR-1 JSON exported. ⚠ ${postWarnings.join(' · ')}`, 'warning', 10000);
@@ -1586,6 +1441,7 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
         <div style={{ padding: '0.5rem 0.75rem', marginBottom: '0.75rem', borderRadius: '8px', background: 'var(--danger-light, #fef2f2)', fontSize: '0.8rem', color: '#dc2626' }}>
           <AlertTriangle size={13} style={{ verticalAlign: '-2px', marginRight: '0.35rem' }} />
           {warnings.filter(w => w.type === 'error').slice(0, 3).map(w => w.msg).join(' | ')}
+          {' '}<button type="button" className="link-btn" onClick={() => setProblemsOpen('error')} title="List every problem, each with its invoice and Open to fix it">See all ({warnings.filter(w => w.type === 'error').length})</button>
           <HelpButton title="Warnings" doc="gst-returns#warnings" size={16} />
         </div>
       )}
@@ -1598,10 +1454,19 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
             <AlertTriangle size={13} style={{ verticalAlign: '-2px', marginRight: '0.35rem' }} />
             {list.slice(0, 3).map(w => w.msg).join(' | ')}
             {list.length > 3 && ` | +${list.length - 3} more`}
+            {' '}<button type="button" className="link-btn" onClick={() => setProblemsOpen('warning')} title="List every warning, each with its invoice and Open to fix it">See all ({list.length})</button>
             <HelpButton title="Warnings" doc="gst-returns#warnings" size={16} />
           </div>
         );
       })()}
+
+      {problemsOpen && (
+        <GstProblemsModal title={problemsOpen === 'error' ? 'Problems to fix' : 'Warnings'}
+          problems={warnings.filter(w => w.type === problemsOpen)}
+          onClose={() => setProblemsOpen(null)}
+          onOpen={onOpenInvoice ? openProblemInvoice : null}
+          onFixHsn={onOpenProducts ? () => { askBulkEdit(); onOpenProducts(); } : null} />
+      )}
 
       {/* NIL Return notice */}
       {isNilReturn && (
@@ -1635,7 +1500,7 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
           { id: 'tds', label: 'TDS / TCS Report', icon: FileText },
           { id: 'guide', label: 'Filing Guide', icon: BookOpen },
         ].map(tab => (
-          <button key={tab.id} className={`btn ${activeTab === tab.id ? 'btn-primary' : 'btn-secondary'}`}
+          <button key={tab.id} title={`Show the ${tab.label} tab`} className={`btn ${activeTab === tab.id ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setActiveTab(tab.id)} style={{ fontSize: '0.82rem', padding: '0.4rem 0.75rem' }}>
             <tab.icon size={14} /> {tab.label}
           </button>
@@ -1666,16 +1531,17 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
         <>
           {/* Actions bar */}
           <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            <button className="btn btn-primary" onClick={exportGSTR1JSON} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Upload size={13} /> JSON Export</button>
-            <button className="btn btn-secondary" onClick={exportB2B} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> B2B</button>
-            <button className="btn btn-secondary" onClick={exportB2C} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> B2C</button>
-            <button className="btn btn-secondary" onClick={exportHSN} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> HSN</button>
-            <button className="btn btn-secondary" onClick={exportCDNR} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> CDNR</button>
-            <button className="btn btn-secondary" onClick={exportDocSummary} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> Docs</button>
-            {exportRows.length > 0 && <button className="btn btn-secondary" onClick={exportExports} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> Exports</button>}
+            <button className="btn btn-primary" onClick={exportGSTR1JSON} title="Download GSTR-1 as a JSON file to upload on the GST portal" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Upload size={13} /> JSON Export</button>
+            <button className="btn btn-secondary" onClick={exportB2B} title="Download B2B sales (Table 4A) as a CSV file" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> B2B</button>
+            <button className="btn btn-secondary" onClick={exportB2C} title="Download B2C sales (small and large) as CSV files" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> B2C</button>
+            <button className="btn btn-secondary" onClick={exportHSN} title="Download the HSN summary (Table 12) as a CSV file" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> HSN</button>
+            <button className="btn btn-secondary" onClick={exportCDNR} title="Download credit and debit notes (CDNR / CDNUR) as CSV files" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> CDNR</button>
+            <button className="btn btn-secondary" onClick={exportDocSummary} title="Download the document summary (Table 13) as a CSV file" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> Docs</button>
+            {exportRows.length > 0 && <button className="btn btn-secondary" onClick={exportExports} title="Download export sales (Table 6A) as a CSV file" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> Exports</button>}
+            <button className="btn btn-secondary" onClick={exportGSTR1Excel} title="One Excel file, one sheet per table" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> All tables in one Excel</button>
             <HelpButton title="GSTR-1 downloads" doc="gst-returns#gstr-1-files" size={16} />
             {!periodFiling.gstr1 && (
-              <button className="btn btn-secondary" onClick={() => markFiled('gstr1')} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem', marginLeft: 'auto', color: '#059669', borderColor: '#bbf7d0' }}>
+              <button className="btn btn-secondary" onClick={() => markFiled('gstr1')} title="Mark GSTR-1 for this period as filed" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem', marginLeft: 'auto', color: '#059669', borderColor: '#bbf7d0' }}>
                 <CheckCircle size={13} /> Mark Filed
               </button>
             )}
@@ -1963,14 +1829,22 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
         <>
           {/* Actions */}
           <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '0.75rem', alignItems: 'center' }}>
-            <button className="btn btn-secondary" onClick={exportGSTR3B} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> 3B CSV</button>
-            <button className="btn btn-primary" onClick={exportGSTR3BJSON} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Upload size={13} /> 3B JSON</button>
+            <button className="btn btn-secondary" onClick={exportGSTR3B} title="Download the GSTR-3B summary as a CSV file" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Download size={13} /> 3B CSV</button>
+            <button className="btn btn-primary" onClick={exportGSTR3BJSON} title="Download GSTR-3B as a JSON file to upload on the GST portal" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}><Upload size={13} /> 3B JSON</button>
             <HelpButton title="GSTR-3B downloads" doc="gst-returns#gstr-3b-files" size={16} />
             {!periodFiling.gstr3b && (
-              <button className="btn btn-secondary" onClick={() => markFiled('gstr3b')} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem', marginLeft: 'auto', color: '#059669', borderColor: '#bbf7d0' }}>
+              <button className="btn btn-secondary" onClick={() => markFiled('gstr3b')} title="Mark GSTR-3B for this period as filed" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem', marginLeft: 'auto', color: '#059669', borderColor: '#bbf7d0' }}>
                 <CheckCircle size={13} /> Mark Filed
               </button>
             )}
+          </div>
+
+          {/* v1.10.88 - the portal fills Table 3 from GSTR-1 (gst.gov.in news 606 and 640). */}
+          <div className="notice notice-info mb-4" role="note" data-testid="gstr3b-table3-note"
+            title="The JSON download still has these figures, as before. The portal keeps its own figures for Table 3."
+            style={{ fontSize: '0.8rem' }}>
+            Since July 2025 the GST portal fills Table 3 of GSTR-3B from your GSTR-1 and locks it (Table 3.2 since November 2025). The figures below for those tables are for checking against the portal.
+            <HelpButton title="GSTR-3B Table 3 is filled by the portal" doc="gst-returns#gstr-3b-locked" size={16} />
           </div>
 
           {/* Table 3.1 — Output Tax */}
@@ -2167,15 +2041,15 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
             {/* Actions */}
             <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
               <input ref={gstr2bInputRef} type="file" accept=".json,application/json" onChange={handleImport2B} style={{ display: 'none' }} />
-              <button className="btn btn-primary" onClick={() => gstr2bInputRef.current?.click()} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}>
+              <button className="btn btn-primary" onClick={() => gstr2bInputRef.current?.click()} title="Pick the GSTR-2B JSON file downloaded from the GST portal" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}>
                 <Upload size={13} /> Import 2B JSON
               </button>
               {gstr2bData && (
                 <>
-                  <button className="btn btn-secondary" onClick={exportReconCSV} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}>
+                  <button className="btn btn-secondary" onClick={exportReconCSV} title="Download the 2B matching result as a CSV file" style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}>
                     <Download size={13} /> Export reconciliation CSV
                   </button>
-                  <button className="btn btn-secondary" onClick={() => { setGstr2bData(null); keepTwoBFile(null); setGstr2bFilter('all'); }} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}>
+                  <button className="btn btn-secondary" title="Remove the imported 2B file from this screen" onClick={() => { setGstr2bData(null); keepTwoBFile(null); setGstr2bFilter('all'); }} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }}>
                     Clear
                   </button>
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginLeft: 'auto' }}>
@@ -2204,14 +2078,14 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
                 <div className="glass-panel" style={{ padding: '0.85rem 1rem', marginBottom: '0.75rem' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem' }}>
                     {[
-                      { k: 'all', label: 'Total entries', count: stats.total, color: 'var(--text-primary)' },
-                      { k: 'matched', label: '✓ Matched', count: stats.matched, color: '#059669' },
-                      { k: 'amount_mismatch', label: '⚠ Amount mismatch', count: stats.amount_mismatch, color: '#d97706' },
-                      { k: 'book_only', label: '⚠ Books only', count: stats.book_only, color: '#dc2626' },
-                      { k: 'twob_only', label: '⚠ 2B only', count: stats.twob_only, color: '#7c3aed' },
+                      { k: 'all', label: 'Total entries', tip: 'Show every entry', count: stats.total, color: 'var(--text-primary)' },
+                      { k: 'matched', label: '✓ Matched', tip: 'Show only bills that match 2B', count: stats.matched, color: '#059669' },
+                      { k: 'amount_mismatch', label: '⚠ Amount mismatch', tip: 'Show only bills whose amount differs from 2B', count: stats.amount_mismatch, color: '#d97706' },
+                      { k: 'book_only', label: '⚠ Books only', tip: 'Show only bills in your books but missing from 2B', count: stats.book_only, color: '#dc2626' },
+                      { k: 'twob_only', label: '⚠ 2B only', tip: 'Show only 2B entries with no purchase bill in your books', count: stats.twob_only, color: '#7c3aed' },
                     ].map(s => (
                       <button key={s.k}
-                        onClick={() => setGstr2bFilter(s.k)}
+                        onClick={() => setGstr2bFilter(s.k)} title={s.tip}
                         className={gstr2bFilter === s.k ? 'type-chip type-chip-active' : 'type-chip'}
                         style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.1rem', padding: '0.5rem 0.7rem', textAlign: 'left' }}>
                         <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{s.label}</span>
@@ -2384,7 +2258,7 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
                     Total TDS your clients should have deducted. You can claim this as credit against your own income tax.
                   </p>
                 </div>
-                <button className="btn btn-secondary" onClick={exportTDSCSV} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }} disabled={tdsRows.length === 0}>
+                <button className="btn btn-secondary" onClick={exportTDSCSV} title={tdsRows.length === 0 ? 'No TDS entries in this period' : 'Download TDS deducted by clients as a CSV file'} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }} disabled={tdsRows.length === 0}>
                   <Download size={13} /> Export TDS CSV
                 </button>
               </div>
@@ -2423,7 +2297,7 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
                 </div>
               ) : (
                 <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: 0, textAlign: 'center', padding: '0.75rem' }}>
-                  No invoices with TDS in this period. Enable TDS on an invoice via <em>Customize → TDS</em>.
+                  No invoices with TDS in this period. Enable TDS on an invoice via <em>Customise → TDS</em>.
                 </p>
               )}
             </div>
@@ -2437,7 +2311,7 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
                     TCS you collected from buyers. Must be deposited to the Income Tax Department and reported in Form 27EQ quarterly.
                   </p>
                 </div>
-                <button className="btn btn-secondary" onClick={exportTCSCSV} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }} disabled={tcsRows.length === 0}>
+                <button className="btn btn-secondary" onClick={exportTCSCSV} title={tcsRows.length === 0 ? 'No TCS entries in this period' : 'Download TCS collected from buyers as a CSV file'} style={{ fontSize: '0.78rem', padding: '0.3rem 0.6rem' }} disabled={tcsRows.length === 0}>
                   <Download size={13} /> Export TCS CSV
                 </button>
               </div>
@@ -2476,7 +2350,7 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
                 </div>
               ) : (
                 <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: 0, textAlign: 'center', padding: '0.75rem' }}>
-                  No invoices with TCS in this period. Enable TCS on an invoice via <em>Customize → TCS</em>.
+                  No invoices with TCS in this period. Enable TCS on an invoice via <em>Customise → TCS</em>.
                 </p>
               )}
             </div>
@@ -2502,7 +2376,7 @@ export default function GSTReturns({ onOpenPurchases } = {}) {
                     { id: 'nil', label: 'NIL Return (No Sales)' },
                     { id: 'errors', label: 'Common Errors & Fixes' },
                   ].map(tab => (
-                    <button key={tab.id} className={`btn ${guideTab === tab.id ? 'btn-primary' : 'btn-secondary'}`}
+                    <button key={tab.id} title={`Show the ${tab.label} guide`} className={`btn ${guideTab === tab.id ? 'btn-primary' : 'btn-secondary'}`}
                       onClick={() => setGuideTab(tab.id)} style={{ fontSize: '0.82rem' }}>
                       {tab.label}
                     </button>

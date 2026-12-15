@@ -15,21 +15,25 @@
 // scripts/howto-test.mjs checks every view, section, text and guide link.
 
 export const VIEW_LABELS = {
+  // v1.10.88 - the menu's names: "Dashboard", and Suppliers.
   dashboard: 'Dashboard', new: 'New Invoice', clients: 'Clients', inventory: 'Products',
-  expenses: 'Expenses', purchases: 'Purchases', recurring: 'Recurring', receipts: 'Receipts',
-  cashbook: 'Cash book', reports: 'Reports', filing: 'GST Returns', incometax: 'Income Tax',
+  expenses: 'Expenses', purchases: 'Purchases', suppliers: 'Suppliers', recurring: 'Recurring', receipts: 'Receipts',
+  cashbook: 'Cash & bank', reports: 'Reports', filing: 'GST Returns', incometax: 'Income Tax',
   settings: 'Settings', support: 'Support & About',
 };
 
 export const SECTION_LABELS = {
-  'section-biztype': 'Business type', 'section-company': 'Company details', 'section-profiles': 'Business profiles',
+  'section-biztype': 'Business type', 'section-company': 'Business details', 'section-profiles': 'Your businesses',
   'section-terms': 'Terms & Conditions', 'section-print': 'Print & PDF', 'section-region': 'Region',
-  'section-modules': 'Features', 'section-costcentres': 'Cost centres', 'section-stock': 'Low-stock alerts',
+  // v1.10.88 - the Invoices tab.
+  'section-invnumber': 'Invoice number format', 'section-newinvoice': 'New invoice starts with',
+  'section-taxrates': 'Your own tax rates', 'section-roundoff': 'Round off',
+  'section-modules': 'Features', 'section-costcentres': 'Cost centres', 'section-stock': 'Low-stock alerts', 'section-reminders': 'Reminders',
   'section-lock': 'App lock (PIN)', 'section-phone': 'Phone access', 'section-privacy': 'Privacy & internet',
   'section-backups': 'Backups', 'section-books': 'Close the books', 'section-cloud': 'Google Drive backup',
-  'section-data': 'Data management', 'section-appearance': 'Appearance', 'section-updates': 'App & updates',
+  'section-data': 'Choose what to export or import', 'section-appearance': 'Appearance', 'section-updates': 'App & updates',
   // v1.10.86 - the Control Panel's cards, now in Settings.
-  'section-app': 'Restart, stop or remove the app', 'section-backupzip': 'Backup files (ZIP)',
+  'section-app': 'Restart, stop or remove the app', 'section-backupzip': 'Backup file (ZIP)',
 };
 
 const ACTION_LABELS = {
@@ -55,13 +59,16 @@ export const HOW_TO = [
   { q: 'How do I send a statement to a client?', k: 'statement ledger account khata hisaab ageing aging pdf', go: { view: 'clients' }, doc: 'clients#statement' },
   { q: 'How do I set up a recurring invoice?', k: 'repeat monthly rent subscription every month automatic', go: { view: 'recurring' }, doc: 'recurring#two-ways' },
   { q: 'How do I cancel an invoice?', k: 'cancel void delete invoice galat bill', go: { view: 'dashboard', find: 'Invoices' }, doc: 'dashboard#cancel' },
-  { q: 'How do I get a deleted invoice back?', k: 'trash restore undo deleted recycle bin wapas', go: S('section-backups', 'Trash bin'), doc: 'backup#trash' },
+  { q: 'How do I get a deleted invoice back?', k: 'trash restore undo deleted recycle bin wapas', go: { view: 'dashboard', click: 'Trash' }, doc: 'backup#trash' },
   { q: 'How do I give a discount before GST?', k: 'discount less chhoot chhut kam off percent', go: NEW('Line Items'), doc: 'invoices#discounts' },
   { q: 'How do I bill prices that already include GST?', k: 'inclusive mrp counter price with tax incl', go: NEW('Line Items'), doc: 'invoices#tax-inclusive' },
   { q: 'How do I add delivery or transport charges?', k: 'freight shipping transport courier packing kiraya bhada', go: NEW(), doc: 'invoices#delivery-charges' },
   { q: 'How do I add a different shipping address?', k: 'ship to delivery address consignee', go: NEW(), doc: 'invoices#ship-to' },
   { q: 'How do I scan a barcode on an invoice?', k: 'barcode scanner scan qr code', go: NEW(), doc: 'products#barcode-scan' },
   { q: 'How do I show an MRP column?', k: 'mrp maximum retail price column', go: NEW(), doc: 'invoice-options#show-items' },
+  // v1.10.87 (#230, #237, #219)
+  { q: 'How do I print the time on an invoice?', k: 'time date and time clock hour made created samay', go: NEW(), doc: 'invoice-options#show-meta' },
+  { q: 'How do I keep my Customise choices for new invoices?', k: 'remember default columns options reset next invoice keep', go: NEW(), doc: 'invoice-options#use-for-new' },
   { q: 'How do I bill in dollars or another currency?', k: 'export foreign usd dollar euro currency abroad', go: NEW(), doc: 'invoices#currency' },
   { q: 'How do I apply reverse charge?', k: 'rcm reverse charge', go: NEW(), doc: 'invoices#reverse-charge' },
   { q: 'How do I add TDS or TCS on an invoice?', k: 'tds tcs tax deducted collected at source', go: NEW(), doc: 'invoices#tds-tcs' },
@@ -83,6 +90,7 @@ export const HOW_TO = [
   { q: 'How do I add a client?', k: 'customer party buyer naya grahak', go: { view: 'clients' }, doc: 'clients#client-form' },
   { q: 'How do I add a product?', k: 'item product service maal saman', go: { view: 'inventory' }, doc: 'products#add-product' },
   { q: 'How do I add MRP to a product?', k: 'mrp maximum retail price product', go: { view: 'inventory' }, doc: 'products#add-product' },
+  { q: 'How do I give a product a default discount?', k: 'discount product default fixed percent chhoot', go: { view: 'inventory' }, doc: 'products#default-discount' },
   { q: 'How do I sell in boxes (Box = 12 Pcs)?', k: 'unit units box pcs carton dozen alternate second unit', go: { view: 'inventory' }, doc: 'products#alternate-units' },
   { q: 'How do I use categories and brands?', k: 'category categories brand group', go: { view: 'inventory' }, doc: 'products#categories' },
   { q: 'How do I set different prices for wholesale and retail?', k: 'price levels wholesale dealer retail rate list daam keemat', go: S('section-modules', 'Price levels'), doc: 'settings#price-levels' },
@@ -113,13 +121,13 @@ export const HOW_TO = [
 
   // ---- Your business and invoice look ----
   { q: 'How do I add my logo?', k: 'logo branding signature stamp seal picture image', go: S('section-company', 'Branding'), doc: 'settings#branding', pop: true },
-  { q: 'How do I change the invoice number?', k: 'invoice number prefix series start numbering format sequence', go: S('section-company', 'Invoice Number Format'), doc: 'settings#invoice-numbers', pop: true },
+  { q: 'How do I change the invoice number?', k: 'invoice number prefix series start numbering format sequence', go: S('section-invnumber'), doc: 'settings#invoice-numbers', pop: true },
   { q: 'How do I add my bank details and UPI?', k: 'bank account upi qr ifsc payment details', go: S('section-company', 'Payment Accounts'), doc: 'settings#payment-accounts' },
-  { q: 'How do I change my GSTIN or address?', k: 'gstin address company details business name phone pan', go: S('section-company', 'Company Details'), doc: 'settings#company-details' },
+  { q: 'How do I change my GSTIN or address?', k: 'gstin address company details business name phone pan', go: S('section-company', 'Business details'), doc: 'settings#company-details' },
   { q: 'How do I change my business type?', k: 'business type shop kirana restaurant services trader', go: S('section-biztype'), doc: 'settings#business-type' },
   { q: 'How do I add a second business?', k: 'second business another company firm multiple profiles dusri dukaan', go: S('section-profiles'), doc: 'settings#multiple-businesses' },
   { q: 'How do I change my terms and conditions?', k: 'terms conditions notes footer', go: S('section-terms'), doc: 'settings#terms' },
-  { q: 'How do I change the invoice design?', k: 'design template style look layout colour tally style', go: S('section-print'), doc: 'print-settings#template' },
+  { q: 'How do I change the invoice design?', k: 'design template style look layout colour tally style', go: S('section-print'), doc: 'print-settings#invoice-design' },
   { q: 'How do I print invoice words in Hindi?', k: 'hindi language labels section labels', go: S('section-print'), doc: 'print-settings#labels-language' },
   { q: 'How do I print on A5 or another paper size?', k: 'paper size a5 a4 letter half page', go: NEW(), doc: 'invoice-options#paper-size' },
   { q: 'How do I turn features on or off?', k: 'features modules enable disable hide show', go: S('section-modules'), doc: 'settings#features' },

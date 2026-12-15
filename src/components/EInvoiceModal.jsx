@@ -26,7 +26,7 @@ export function EInvoiceReport({ title, intro, rows, onClose }) {
           ))}
         </ul>
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button type="button" className="btn btn-primary" onClick={onClose}>OK</button>
+          <button title="Close this list" type="button" className="btn btn-primary" onClick={onClose}>OK</button>
         </div>
       </div>
     </div>
@@ -40,7 +40,7 @@ export function EInvoiceEditorModal({ bill, profile, bills, saved, onSaveIrn, on
   const [form, setForm] = useState({ irn: current.irn || '', ackNo: current.ackNo || '', ackDate: current.ackDate || '', signedQr: current.signedQr || '' });
   const [formErrors, setFormErrors] = useState([]);
   const [busy, setBusy] = useState(false);
-  const { doc, errors } = buildEInvoice(bill, { profile, bills });
+  const { doc, errors, warnings = [] } = buildEInvoice(bill, { profile, bills });
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   const save = async (value) => {
@@ -58,7 +58,7 @@ export function EInvoiceEditorModal({ bill, profile, bills, saved, onSaveIrn, on
       <div className="modal-content" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="E-invoice" style={{ maxWidth: 620 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h3 className="section-title" style={{ margin: 0 }}>E-invoice (IRN) <HelpButton title="E-invoice (IRN) window" doc="gst-returns#e-invoice-dialog" size={16} style={{ marginLeft: 6 }} /></h3>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={16} /></button>
+          <button title="Close this window" type="button" className="icon-btn" onClick={onClose} aria-label="Close"><X size={16} /></button>
         </div>
         <ol style={{ paddingLeft: '1.2rem', fontSize: '0.84rem', lineHeight: 1.55 }}>
           <li>Download the e-invoice JSON.</li>
@@ -76,7 +76,14 @@ export function EInvoiceEditorModal({ bill, profile, bills, saved, onSaveIrn, on
             <ul style={{ paddingLeft: '1.1rem', margin: '0.3rem 0 0' }}>{errors.map((e) => <li key={e}>{e}</li>)}</ul>
           </div>
         ) : null}
-        <button type="button" className="btn btn-secondary" disabled={!saved || !doc}
+        {/* v1.10.88 - things the portal may refuse; the file is still made. */}
+        {saved && !current.irn && warnings.length > 0 && (
+          <div className="notice notice-warn" role="note" title="These do not stop the download. Fix them if the portal refuses the invoice." style={{ fontSize: '0.84rem', display: 'block', marginTop: '0.5rem' }}>
+            <strong>Check these:</strong>
+            <ul style={{ paddingLeft: '1.1rem', margin: '0.3rem 0 0' }}>{warnings.map((e) => <li key={e}>{e}</li>)}</ul>
+          </div>
+        )}
+        <button title={!saved ? 'Save the invoice first to get its e-invoice file' : !doc ? 'Fix the problems above first' : 'Download the file to upload on the e-invoice portal'} type="button" className="btn btn-secondary" disabled={!saved || !doc}
           onClick={() => downloadJson(einvoiceFileName(bill.invoiceNumber), [doc])}
           style={{ margin: '0.75rem 0 1rem' }}>
           <FileText size={16} /> Download e-invoice JSON
@@ -110,11 +117,11 @@ export function EInvoiceEditorModal({ bill, profile, bills, saved, onSaveIrn, on
         )}
         <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '1rem', flexWrap: 'wrap' }}>
           {current.irn && (
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => save(null)}
+            <button title="Remove the IRN saved on this invoice" type="button" className="btn btn-secondary" disabled={busy} onClick={() => save(null)}
               style={{ color: 'var(--danger)', borderColor: 'var(--danger)', marginRight: 'auto' }}>Remove IRN</button>
           )}
-          <button type="button" className="btn btn-secondary" onClick={onClose}>Close</button>
-          <button type="button" className="btn btn-primary" disabled={!saved || busy} onClick={submit}>Save IRN</button>
+          <button title="Close without saving the IRN" type="button" className="btn btn-secondary" onClick={onClose}>Close</button>
+          <button title={!saved ? 'Save the invoice first' : 'Save this IRN on the invoice'} type="button" className="btn btn-primary" disabled={!saved || busy} onClick={submit}>Save IRN</button>
         </div>
       </div>
     </div>

@@ -36,7 +36,7 @@ export default [
 
 <section id="offline-mode">
 <h2>Offline mode: never go online by itself</h2>
-<p>Click the Wi-Fi button at the top right of any screen and then ${ui('Turn Offline mode on')}, or tick <b>Offline mode</b> in ${ui('Settings')} → <b>Privacy &amp; internet</b>. The button turns orange, with a line through it, while it is on. From then on the app makes no internet connection by itself:</p>
+<p>Click the gear at the top right of any screen, then ${ui('Offline mode: off')} and ${ui('Turn Offline mode on')}, or tick <b>Offline mode</b> in ${ui('Settings')} → <b>Privacy &amp; internet</b>. While it is on, the row in the gear menu says ${ui('Offline mode: on')}, in orange, with a line through the Wi-Fi sign. From then on the app makes no internet connection by itself:</p>
 <ul>
   <li>no automatic check for a new version;</li>
   <li>no reading of the supporters list;</li>
@@ -152,7 +152,7 @@ export default [
 <section id="backups-and-lock">
 <h2>Backups and the PIN lock</h2>
 <ul>
-  <li><strong>Daily automatic backups.</strong> Every day the app copies all your data into a dated backup and keeps the last 30 days. See <a href="backup.html#automatic-backups">Daily backups</a>.</li>
+  <li><strong>Daily automatic backups.</strong> Every day the app copies all your data into a dated backup and keeps the last 14 days, plus one copy of each month for a year. See <a href="backup.html#automatic-backups">Daily backups</a>.</li>
   <li><strong>A copy on another drive.</strong> Choose a second folder (another drive, a USB disk, a synced folder) and every daily backup is copied there too, so a failed hard disk does not take your books with it. See <a href="backup.html#backup-copy">Keeping a copy somewhere else</a>.</li>
   <li><strong>Before every update</strong>, the installer and the updater back up your data first.</li>
   <li><strong>PIN lock (optional).</strong> On a computer others use, turn on a 6 or 8 digit PIN in Settings → Privacy &amp; Security → App lock. The PIN is stored only as a scrambled check value (a salted hash), never as the digits, and after five wrong tries in a row it makes you wait 30 seconds. It locks the app's screens; it does not encrypt the files. See <a href="settings.html#lock">App lock</a>.</li>
@@ -168,7 +168,7 @@ export default [
 <section id="updates-and-security-fixes">
 <h2>Updates and security fixes</h2>
 <ul>
-  <li><strong>Regular updates.</strong> A new version usually comes out every Saturday, with urgent fixes sooner. The app tells you when one is ready; see <a href="update.html">Updating</a>.</li>
+  <li><strong>Regular updates.</strong> New features come once a month and bug fixes every week, with urgent fixes sooner. The app tells you when one is ready; see <a href="update.html">Updating</a>.</li>
   <li><strong>Watched for known problems.</strong> GitHub's security alerts (Dependabot) watch the code libraries the app uses, and a known security problem in one of them is fixed in an update.</li>
   <li><strong>Only what the app needs.</strong> The download contains the built app and only the packages its server needs to run. Developer tools are left out.</li>
 </ul>
@@ -205,7 +205,7 @@ export default [
   lead: 'Open the app on your phone or tablet while your books stay on your PC: on the same Wi-Fi only, over an encrypted connection, with each device paired once using a QR code and the app\'s PIN.',
   body: `
 <div class="note tip"><strong>In short</strong>
-<p>Set a PIN, tick ${ui('Use on phone or tablet')} in ${ui('Settings')} → ${ui('Privacy &amp; Security')}, click ${ui('Pair a phone or tablet')} (or the phone button at the top right of any screen) and scan the QR code with the phone. The phone first shows a page that says where to tap; then its browser warns once that the connection is "not private"; continue, compare the security code, type the PIN. Done: the phone opens the app. The PC must be on, with the app running, and both on the same Wi-Fi.</p></div>
+<p>Set a PIN, tick ${ui('Use on phone or tablet')} in ${ui('Settings')} → ${ui('Privacy &amp; Security')}, click ${ui('Pair a phone or tablet')} (in the card, or in the gear menu at the top right of any screen) and scan the QR code with the phone. The phone first shows a page that says where to tap; then its browser warns once that the connection is "not private"; continue, compare the security code, type the PIN. Done: the phone opens the app. The PC must be on, with the app running, and both on the same Wi-Fi.</p></div>
 
 <section id="turn-on">
 <h2>Turn it on (on the PC)</h2>
@@ -220,7 +220,7 @@ export default [
 <section id="pair">
 <h2>Pair a phone or tablet</h2>
 <ol class="steps">
-  <li><strong>Show the QR code</strong>On the PC click ${ui('Pair a phone or tablet')} in the card, or the <b>phone button</b> at the top right of any screen. A QR code appears with the address in words, a pairing code, and this PC's <b>security code</b> (eight pairs of letters and digits). If phone access is off or there is no PIN yet, the phone button says so and ${ui('Open phone settings')} takes you to the card.</li>
+  <li><strong>Show the QR code</strong>On the PC click ${ui('Pair a phone or tablet')} in the card, or in the gear menu at the top right of any screen. A QR code appears with the address in words, a pairing code, and this PC's <b>security code</b> (eight pairs of letters and digits). If phone access is off or there is no PIN yet, the gear menu's button says so and ${ui('Open phone settings')} takes you to the card.</li>
   <li><strong>Scan it</strong>Connect the phone to <b>the same Wi-Fi</b> as the PC (not mobile data), open its camera and point it at the QR code, then tap the link. No camera app that reads QR codes? Type the address shown on the PC (it starts with <code>http://</code> and ends with <code>:47444</code>) in the phone's browser; the pairing page then asks for the pairing code too.</li>
   <li><strong>Read the first page</strong>The phone shows <b>Connect this phone to your PC</b>: it says the browser will warn next, with a drawing of where to tap, and this PC's security code. Tap ${ui('Continue')}. That page does not open? Type the second address shown on the PC (it starts with <code>https://</code>) instead.</li>
   <li><strong>The warning, once</strong>The browser says <i>Your connection is not private</i> (Chrome) or <i>This Connection Is Not Private</i> (Safari). This is expected; <a href="#certificate-warning">here is why</a>. Tap <b>Advanced</b> → <b>Proceed to ...</b> (Chrome), or <b>Show Details</b> → <b>visit this website</b> → <b>Visit Website</b> (Safari).</li>

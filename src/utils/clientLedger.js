@@ -6,6 +6,7 @@
 // run them in Node.
 import { amountDue, paymentStatusFor, salesSign, belongsToProfile, calculateLineItemTax, formatCurrency, isCancelledBill, clientKey, businessKeyOf } from '../utils.js';
 import { billInInr, billRate, billCurrency, baseCurrencyOf } from './fx.js';
+import { allocatedByReceipt, onAccountPart, isSplitReceipt } from './receiptAlloc.js';
 
 const PAYMENT_MODES = {
   'bank-transfer': 'Bank Transfer', upi: 'UPI', cash: 'Cash', cheque: 'Cheque', card: 'Card', other: 'Other',
@@ -22,6 +23,19 @@ const sameName = (a, b) => clientKey(a) === clientKey(b);
 // not listed as a payment.
 const isReceived = (p) => (Number(p?.amount) || 0) > 0
   && p.mode !== 'credit-applied' && p.mode !== 'credit-transferred-out';
+
+// v1.10.89 (#271) - how an invoice was paid, for the thermal receipt: "Cash",
+// or with the amounts when there is more than one mode ("Cash 200.00, UPI
+// 300.00"). '' when nothing was received.
+export function paidByText(payments) {
+  const byMode = new Map();
+  for (const p of (payments || []).filter(isReceived)) {
+    const name = paymentModeName(p.mode) || 'Other';
+    byMode.set(name, (byMode.get(name) || 0) + Number(p.amount));
+  }
+  if (byMode.size < 2) return [...byMode.keys()].join('');
+  return [...byMode].map(([name, amount]) => `${name} ${amount.toFixed(2)}`).join(', ');
+}
 
 // Every payment the client made, newest first: the payments recorded on their
 // invoices (bill.payments), plus receipts made on the Receipts page that are
@@ -41,8 +55,12 @@ export function onAccountReceipts(clientName, bills, receipts = []) {
       if (p.receiptNo) receiptNos.add(p.receiptNo);
     }
   }
-  return (receipts || []).filter((r) => sameName(r.clientName, clientName) && !ids.has(r.id)
-    && !(r.receiptNo && receiptNos.has(r.receiptNo)) && (Number(r.amount) || 0) > 0);
+  // v1.10.88 - a split receipt (Settle oldest first): only what is on no invoice.
+  const parts = allocatedByReceipt(bills);
+  return (receipts || []).filter((r) => sameName(r.clientName, clientName)).flatMap((r) => {
+    if (isSplitReceipt(r)) { const rest = onAccountPart(r, parts); return rest ? [rest] : []; }
+    return !ids.has(r.id) && !(r.receiptNo && receiptNos.has(r.receiptNo)) && (Number(r.amount) || 0) > 0 ? [r] : [];
+  });
 }
 
 export function clientPaymentHistory(clientName, bills, receipts = []) {
@@ -115,6 +133,51 @@ export function clientAccount(clientName, bills, profile, excludeId = null, open
 
 // What a client owes the active business (clientAccount().owed).
 export const clientOutstanding = (clientName, bills, profile, excludeId = null, opening = 0) => clientAccount(clientName, bills, profile, excludeId, opening).owed;
+
+// v1.10.88 - the client's sales with this business that still have a balance,
+// oldest first: { id, invoiceNumber, invoiceDate, dueDate, balance, currency }
+// (balance in the invoice's own currency). Paid, cancelled, quotations,
+// challans and credit notes are left out. `excludeId`: the invoice being edited.
+export function unpaidInvoices(clientName, bills, profile, excludeId = null) {
+  if (!String(clientName || '').trim()) return [];
+  const out = [];
+  for (const b of bills || []) {
+    if (b.id === excludeId || salesSign(b) !== 1 || !sameName(b.clientName, clientName) || !belongsToProfile(b, profile)) continue;
+    const paid = paidOn(b);
+    if (paymentStatusFor(b, paid) === 'paid') continue;
+    const balance = r2(amountDue(b) - paid);
+    if (balance <= 0.005) continue;
+    out.push({ id: b.id, invoiceNumber: b.invoiceNumber || b.id || '', invoiceDate: b.invoiceDate || '', dueDate: b.data?.details?.dueDate || '', balance, currency: billCurrency(b) });
+  }
+  return out.sort((a, b) => String(a.invoiceDate).localeCompare(String(b.invoiceDate)));
+}
+
+// v1.10.87 (#226) - what the client owes in all when this invoice is sent:
+// this invoice's balance, plus what is still due on their other invoices with
+// this business in the same currency (less credit notes not refunded, as on
+// their account; paid and cancelled ones count 0; another currency is left
+// out, no rate is guessed), plus `opening` - their opening balance still owed
+// (openingDue().due), counted on base-currency invoices only.
+// The invoice itself is matched by id or number (the invoice screen's copy
+// has no id). { thisDue, earlier, total }.
+export function clientTotalDue(bill, bills, profile, opening = 0) {
+  // Only a sale is owed: a quotation, challan, credit note or cancelled one gives 0.
+  if (salesSign(bill) <= 0) return { thisDue: 0, earlier: 0, total: 0 };
+  const cur = billCurrency(bill);
+  const thisDue = r2(Math.max(0, amountDue(bill) - paidOn(bill)));
+  let earlier = cur === baseCurrencyOf(profile) ? Math.max(0, Number(opening) || 0) : 0;
+  for (const b of bills || []) {
+    if ((bill.id && b.id === bill.id) || (bill.invoiceNumber && b.invoiceNumber === bill.invoiceNumber)) continue;
+    if (!sameName(b.clientName, bill.clientName) || !belongsToProfile(b, profile) || billCurrency(b) !== cur) continue;
+    const sign = salesSign(b);
+    if (!sign) continue;
+    const paid = paidOn(b);
+    if (paymentStatusFor(b, paid) === 'paid') continue;
+    earlier += sign * Math.max(0, amountDue(b) - paid);
+  }
+  earlier = r2(earlier);
+  return { thisDue, earlier, total: r2(thisDue + earlier) };
+}
 
 // ---- v1.10.86 (#214) opening balance ----
 // What a client owed you (or had paid in advance) when you started with this
@@ -255,8 +318,10 @@ export function agingShareMessage(clientName, buckets, profile) {
 // with what they owe in all and the unpaid invoices, oldest first (five at
 // most), saying which are past their due date. `unpaid`: [{ number,
 // outstanding, dueDate }]; today is a 'YYYY-MM-DD' date (passed in for tests).
-export function balanceReminderMessage(clientName, unpaid, profile, today) {
-  const fmt = (n) => formatCurrency(Number(n) || 0, baseCurrencyOf(profile));
+// v1.10.88 - `currency`: the invoices' own (Remind All on the Dashboard groups
+// a client's invoices by currency); else the business's.
+export function balanceReminderMessage(clientName, unpaid, profile, today, currency = '') {
+  const fmt = (n) => formatCurrency(Number(n) || 0, currency || baseCurrencyOf(profile));
   const list = (unpaid || []).filter((u) => Number(u.outstanding) > 0.005);
   const total = r2(list.reduce((s, u) => s + Number(u.outstanding), 0));
   const daysLate = (due) => (due && today ? Math.round((Date.parse(today) - Date.parse(due)) / 86400000) : 0);
@@ -273,4 +338,21 @@ export function balanceReminderMessage(clientName, unpaid, profile, today) {
     'Kindly arrange the payment at your earliest convenience. Thank you!',
     profile?.businessName && `- ${profile.businessName}`,
   ].filter(Boolean).join('\n');
+}
+
+// v1.10.88 - Remind All (Dashboard): the invoices still owed money, one
+// reminder per client and currency, in the order the clients first appear.
+// phoneOf(bill): the number to send to. -> [{ clientName, currency, phone,
+// unpaid: [{ number, outstanding, dueDate }] }] for balanceReminderMessage.
+export function remindersByClient(bills, phoneOf = () => '') {
+  const groups = new Map();
+  for (const b of bills || []) {
+    const outstanding = r2(amountDue(b) - (Number(b.paidAmount) || 0));
+    if (salesSign(b) <= 0 || outstanding <= 0.005) continue;
+    const currency = billCurrency(b);
+    const key = `${clientKey(b.clientName)}|${currency}`;
+    const g = groups.get(key) || { clientName: b.clientName || '', currency, phone: '', unpaid: [] };
+    groups.set(key, { ...g, phone: g.phone || phoneOf(b) || '', unpaid: [...g.unpaid, { number: b.invoiceNumber || '', outstanding, dueDate: b.data?.details?.dueDate || '' }] });
+  }
+  return [...groups.values()];
 }

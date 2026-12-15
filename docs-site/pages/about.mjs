@@ -103,15 +103,15 @@ export default [
   <li><strong><a href="https://wa.me/?text=${share}">Tell another business</a></strong>: send it to a friend on WhatsApp.</li>
   <li><strong><a href="${SITE.repo}/issues/new/choose">Report a bug or ask for a feature</a></strong>: many features started as a request.</li>
 </ul>
-<p>In the app each line is a link that opens in your browser. <b>Star it on GitHub</b> needs a free GitHub account: click the ☆ <b>Star</b> button at the top right of the page. <b>Tell another business</b> opens WhatsApp with a short message and the link already written; pick a contact and send. <b>Report a bug or ask for a feature</b> opens GitHub's forms (see <a href="troubleshooting.html#report-problem">Reporting a problem</a>).</p>
+<p>In the app each line is a link that opens in your browser; <b>Star it on GitHub</b> is first, on a soft yellow background. It needs a free GitHub account: click the ☆ <b>Star</b> button at the top right of the page. <b>Tell another business</b> opens WhatsApp with a short message and the link already written; pick a contact and send. <b>Report a bug or ask for a feature</b> opens GitHub's forms (see <a href="troubleshooting.html#report-problem">Reporting a problem</a>).</p>
 </section>
 
 <section id="weekly">
-<h2>A new update every Saturday</h2>
-<p>Every Saturday we release one update with that week's fixes and new features. The app tells you when it is ready: click <b>Update</b> in the sidebar, and your invoices and settings are kept. Anything urgent, such as the app not opening, is fixed straight away.</p>
+<h2>New features every month, bug fixes every week</h2>
+<p>New features come in one update a month, on the first Saturday. Bug fixes come every week, and anything urgent, such as the app not opening, is fixed straight away. The app tells you when an update is ready: click <b>Update</b> in the sidebar, and your invoices and settings are kept.</p>
 <ul>
-  <li><strong><a href="${SITE.repo}/issues/new?template=bug_report.yml">Report a problem</a></strong>: say which version, which computer, and what you did. That lets us fix it the same week.</li>
-  <li><strong><a href="${SITE.repo}/issues/new?template=feature_request.yml">Ask for a feature</a></strong>: we read every request each week, and the ones most people ask for come first. Add a 👍 to an <a href="${SITE.repo}/issues">open request</a> to vote for it.</li>
+  <li><strong><a href="${SITE.repo}/issues/new?template=bug_report.yml">Report a problem</a></strong>: say which version, which computer, and what you did. That lets us fix it in the next weekly update.</li>
+  <li><strong><a href="${SITE.repo}/issues/new?template=feature_request.yml">Ask for a feature</a></strong>: we read every request, and the ones most people ask for come first. Add a 👍 to an <a href="${SITE.repo}/issues">open request</a> to vote for it.</li>
 </ul>
 <p>You get a reply on GitHub when it ships. What each update changed is in the app under <b>Support &amp; About → What's new</b>, in the <a href="${SITE.repo}/blob/main/CHANGELOG.md">full changelog</a>, and on <a href="${SITE.repo}/releases">GitHub Releases</a>.</p>
 <p>The card in the app has four buttons:</p>
@@ -128,7 +128,8 @@ export default [
 <section id="whats-new">
 <h2>What's new</h2>
 <p>The <b>What's new</b> card in the app lists the last six updates, read from the changelog that comes with your copy of the app. The newest is open; click any version number to open or close it. Each shows its date and only the main titles of what changed, under headings such as <i>Added</i> and <i>Fixed</i> (at most eight under each; the rest are counted). <b>Read the full notes</b> opens that version's complete notes on GitHub.</p>
-<p><b>After an update</b>, the first time the app opens it shows a small window with the main news of the new version in three or four slides: what is new first, then what was fixed. Use ${ui('Next')} and ${ui('Back')} (or the arrow keys), or the dots to jump; ${ui('Skip')} or <kbd>Esc</kbd> closes it. The last slide has ${ui('Read the full notes')}, which opens the notes on GitHub, and ${ui('Done')}. It is shown once per update, never on a new install (the welcome screens are shown there), and not while the app is locked. ${ui("See what's new")} next to the What's new title shows the slides again.</p>
+<p><b>After an update</b>, the first time the app opens it shows a small window with the main news of the new version in three or four slides: what is new first, then what was fixed. Some updates start with a thank-you slide (1.10.88: bank &amp; cash accounts and the balance sheet were the supporters' goal), with ${ui('Support the next update')}, which opens this page. Use ${ui('Next')} and ${ui('Back')} (or the arrow keys), or the dots to jump; ${ui('Skip')} or <kbd>Esc</kbd> closes it. The last slide has ${ui('Read the full notes')}, which opens the notes on GitHub, and ${ui('Done')}. It is shown once per update, never on a new install (the welcome screens are shown there), and not while the app is locked. ${ui("See what's new")} next to the What's new title shows the slides again.</p>
+<p><b>New on this screen.</b> After an update, the first time you open a screen that changed (New Invoice, Purchases, Reports...), a small window lists in two to five lines what is new there. ${ui('Got it')}, ✕ or <kbd>Esc</kbd> closes it, and that screen does not show it again for this update; ${ui('See all changes')} opens the slides. It never shows on the first day you use the app, over another window, the slides, the update window or the PIN screen (it waits until they close), or on the screen where the slides just showed. To stop it, untick <b>Show what's new on each screen after an update</b> in <a href="settings.html#appearance">Settings → Appearance</a>.</p>
 <p>The card shows what <b>your</b> copy contains. If it stops at an older version, you have not updated yet: see <a href="update.html#in-app">Updating the app</a>. The <b>full changelog</b> link has every version since the first, and <b>GitHub Releases</b> has the downloads. If the card is missing, the changelog file could not be read; the ${ui('Changelog')} button above opens it on GitHub.</p>
 </section>
 
@@ -149,11 +150,13 @@ ${SERVICES.map(([t, d]) => `  <div class="service"><strong>${t}</strong><span>${
   <li><a href="#about">Free, and it stays free</a></li>
   <li><a href="#upi">Support with UPI</a> and <a href="#free-ways">Help without paying</a>, side by side</li>
   <li><a href="#supporters-card">Received so far</a>, with the supporters list</li>
-  <li><a href="#weekly">A new update every Saturday</a> and <a href="#whats-new">What's new</a></li>
+  <li><a href="#weekly">New features every month, bug fixes every week</a> and <a href="#whats-new">What's new</a></li>
   <li><a href="troubleshooting.html#problem-log">Problem log</a></li>
   <li><a href="#services">Work with DiceCodes</a></li>
 </ul>
-<p>See <a href="shortcuts.html#support">Getting around</a> for the thank-you card and the GitHub star note.</p>
+<p>See <a href="shortcuts.html#support">Getting around</a> for the thank-you card and the weekly "star or support" window.</p>
+<h3 id="support-card-when">When the Dashboard asks for support</h3>
+<p>Once the business has 10 invoices, the Dashboard shows a small <a href="dashboard.html#support-card">support card</a> once a week (not every day); ${ui('Not now')} hides it for the rest of that day and ${ui('Hide for 30 days')} for a month. Right after a big moment (your first GSTR-1 file downloaded, your 100th invoice, a backup restored, or the books closed for a period) a one-time thank-you takes its place that day; each of these shows only once, and ${ui('Not now')} closes it for good. Once a week, on a morning, a small window also asks for a star on GitHub or support by UPI (see <a href="shortcuts.html#support">Getting around</a>); on that day neither card shows, so there is only one ask a day.</p>
 </section>
 `,
 },

@@ -58,6 +58,8 @@ new file instead of the old one). Your books in
 ### Something went wrong?
 Open an issue with a screenshot of the error:
 https://github.com/IamRamgarhia/Free-GST-Billing-Software/issues
+
+If this app helps you, please ⭐ [star the repo](https://github.com/IamRamgarhia/Free-GST-Billing-Software) — it helps other businesses find it.
 ```
 
 ### The download table (every release, under the How to update block)
@@ -153,6 +155,7 @@ the wrong version number.
 
 - [ ] `package.json` version bumped
 - [ ] `CHANGELOG.md` entry written, **with** the How to update block
+- [ ] Update src/utils/screenNews.js for the screens this release changes
 - [ ] GitHub Release body has the **same** How to update block
 - [ ] Reporter credited by @handle
 - [ ] Affected buttons/screens named in plain language

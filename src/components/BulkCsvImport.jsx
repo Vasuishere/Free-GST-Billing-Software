@@ -19,6 +19,7 @@ import {
 } from '../utils/bulkCsv';
 import { fileToSheets, bestSheet } from '../utils/importFile';
 import { productKey } from '../utils/purchaseStock';
+import { purchaseUnitCost } from '../utils/purchaseOrders';
 import { toast } from './Toast';
 import HelpButton from './HelpButton';
 import { BarButton } from './PageHeader';
@@ -28,7 +29,7 @@ import { BarButton } from './PageHeader';
 // so the sales fill GSTR-1 Table 14. Without a valid one, a note says where to add it.
 const withFlipkartGstin = (res, gstin) => {
   if (!gstinChecksumOk(gstin)) {
-    return { ...res, warnings: [...(res.warnings || []), "Add Flipkart's GSTIN in Settings → Company (GSTR filing details), then import, so these sales also fill GSTR-1 Table 14."] };
+    return { ...res, warnings: [...(res.warnings || []), "Add Flipkart's GSTIN in Settings → Business (GSTR filing details), then import, so these sales also fill GSTR-1 Table 14."] };
   }
   const ecoGstin = String(gstin).trim().toUpperCase();
   return {
@@ -115,6 +116,7 @@ export default function BulkCsvImport({ kind = 'sales', onDone }) {
     setBusy(true);
     let saved = 0;
     let taken = 0;
+    const mrpSet = new Set(); // #255 - products whose MRP the file changed
     try {
       if (sales) {
         const stock = {};
@@ -163,7 +165,10 @@ export default function BulkCsvImport({ kind = 'sales', onDone }) {
             for (const it of purchase.items) {
               const key = productKey(it.name);
               const prev = byName.get(key) || { name: it.name.trim(), hsn: it.hsn, sellingPrice: it.rate, rate: it.rate, taxPercent: it.taxPercent, cessPercent: it.cessPercent, unit: 'Nos', stock: 0, description: '' };
-              byName.set(key, { ...prev, stock: roundQty((Number(prev.stock) || 0) + it.quantity), purchasePrice: it.rate });
+              // #255 - the cost after the line's discount (as a typed bill), and its MRP when the file has one.
+              const mrp = Number(it.mrp) > 0 && Number(it.mrp) !== Number(prev.mrp) ? { mrp: Number(it.mrp) } : {};
+              if (mrp.mrp && prev.id) mrpSet.add(key);
+              byName.set(key, { ...prev, stock: roundQty((Number(prev.stock) || 0) + it.quantity), purchasePrice: purchaseUnitCost(it), ...mrp });
               touched.add(key);
             }
           }
@@ -172,14 +177,17 @@ export default function BulkCsvImport({ kind = 'sales', onDone }) {
         }
       }
       const parts = [`${saved} ${sales ? 'invoice' : 'purchase bill'}${saved === 1 ? '' : 's'} imported`];
+      if (mrpSet.size) parts.push(`MRP updated for ${mrpSet.size} product${mrpSet.size === 1 ? '' : 's'}`);
       if (plan.result.skipped.length + taken) parts.push(`${plan.result.skipped.length + taken} already there, skipped`);
       if (plan.result.errors.length) parts.push(`${plan.result.errors.length} with errors not imported`);
       toast(parts.join(' · '), saved ? 'success' : 'warning', 8000);
       setOpen(false); setPlan(null);
-      onDone?.();
+      onDone?.(saved);
     } catch (err) {
-      toast(`Import stopped after ${saved}: ${err.message}`, 'error', 9000);
-      onDone?.();
+      // v1.10.89 (#278) - say what is in and that the same file can be used again.
+      toast(`Import stopped after ${saved}: ${err.message}${saved ? ' Those are saved: choose the same file again for the rest.' : ''}`, 'error', 12000);
+      onDone?.(saved);
+      if (saved) setPlan(null); // the list on screen still counted the saved ones
     } finally {
       setBusy(false);
     }
@@ -207,11 +215,12 @@ export default function BulkCsvImport({ kind = 'sales', onDone }) {
                 : 'A bill already entered (same supplier and invoice number) is skipped. Quantities are added to product stock, as when you type a bill in.'}
             </p>
             <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
-              <button type="button" className="btn btn-secondary" onClick={() => download(sales ? SALES_TEMPLATE : PURCHASE_TEMPLATE, sales ? 'Sales-import-template.csv' : 'Purchase-import-template.csv')}>
+              <button type="button" className="btn btn-secondary" onClick={() => download(sales ? SALES_TEMPLATE : PURCHASE_TEMPLATE, sales ? 'Sales-import-template.csv' : 'Purchase-import-template.csv')}
+                title="Download a sample CSV with the right column headings">
                 <Download size={15} /> Template
               </button>
-              <button type="button" className="btn btn-secondary" onClick={exportAll}><Download size={15} /> Export all as CSV</button>
-              <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
+              <button type="button" className="btn btn-secondary" onClick={exportAll} title={`Download all your ${sales ? 'sales invoices' : 'purchase bills'} as a CSV`}><Download size={15} /> Export all as CSV</button>
+              <label className="btn btn-primary" style={{ cursor: 'pointer' }} title="Choose a CSV or Excel file to check before importing">
                 <Upload size={15} /> Choose CSV or Excel file
                 <input type="file" accept=".csv,text/csv,.xlsx" onChange={pickFile} style={{ display: 'none' }} />
               </label>
@@ -234,6 +243,16 @@ export default function BulkCsvImport({ kind = 'sales', onDone }) {
                 )}
                 <strong>{plan.fileName}</strong>: {ready} {sales ? 'invoice' : 'bill'}{ready === 1 ? '' : 's'} ready
                 {r.skipped.length > 0 && <> · {r.skipped.length} already there (skipped)</>}
+                {/* v1.10.89 (#278) - which ones, and where to find them. */}
+                {r.skipped.length > 0 && (
+                  <details style={{ margin: '0.4rem 0' }}>
+                    <summary style={{ cursor: 'pointer' }} title="Show the ones already in your books">Show the {r.skipped.length} already there</summary>
+                    <ul style={{ margin: '0.25rem 0 0', paddingLeft: '1.1rem', maxHeight: 150, overflowY: 'auto' }}>
+                      {r.skipped.slice(0, 200).map((s, i) => <li key={`${i}-${s}`}>{s}</li>)}
+                    </ul>
+                    {!sales && <p className="field-hint">To find one, set the year on the Purchases list to All years. A bill you delete there can be imported again.</p>}
+                  </details>
+                )}
                 {sales && r.newClients.length > 0 && <> · {r.newClients.length} new client{r.newClients.length === 1 ? '' : 's'}</>}
                 {(r.warnings || []).map((w) => <p key={w} style={{ color: 'var(--warning, #b45309)', margin: '0.5rem 0 0' }}>{w}</p>)}
                 {r.errors.length > 0 && (
@@ -247,8 +266,9 @@ export default function BulkCsvImport({ kind = 'sales', onDone }) {
               </div>
             )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1rem' }}>
-              <button type="button" className="btn btn-secondary" onClick={close} disabled={busy}>Close</button>
-              <button type="button" className="btn btn-primary" onClick={runImport} disabled={busy || !ready}>
+              <button type="button" className="btn btn-secondary" onClick={close} disabled={busy} title="Close without importing">Close</button>
+              <button type="button" className="btn btn-primary" onClick={runImport} disabled={busy || !ready}
+                title={ready ? `Add the ready ${sales ? 'invoices' : 'bills'} to your books` : 'Choose a file with rows ready to import first'}>
                 {busy ? 'Importing…' : `Import ${ready || ''}`.trim()}
               </button>
             </div>

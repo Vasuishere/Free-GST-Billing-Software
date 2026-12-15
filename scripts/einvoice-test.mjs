@@ -155,6 +155,9 @@ console.log('\n[#111] Reverse charge, SEZ and export');
   eq(sezTermsDoc.errors, ['It charges GST, but it is marked as under LUT (without payment of tax), in the LUT tick or its terms. Tick LUT on the invoice, or take the LUT wording out of its terms.'], 'SEZ "under LUT" in the terms but charging GST is refused');
   const sezPaid = buildEInvoice(makeBill({ items, client: sezClient }));
   eq([sezPaid.doc.TranDtls.SupTyp, sezPaid.doc.ValDtls.IgstVal], ['SEZWP', 4500.1], 'SEZ with payment: SEZWP, IGST');
+  // v1.10.88 - a deemed export is DEXP in the IRP schema (it was sent as B2B).
+  const deemed = buildEInvoice(makeBill({ items, client: { ...MH_BUYER, isDeemedExport: true } }));
+  eq([deemed.errors, deemed.doc.TranDtls.SupTyp, deemed.doc.TranDtls.IgstOnIntra], [[], 'DEXP', 'N'], 'deemed export: DEXP');
 
   const abroad = { name: 'Lanka Books Ltd', address: '22 Galle Road', city: 'Colombo', country: 'Sri Lanka' };
   const exp = makeBill({ items: [{ ...items[0], taxPercent: 0 }], client: abroad, opts: { isLUT: true } });
@@ -174,7 +177,7 @@ console.log('\n[#111] Validation in plain English');
   eq(errs(makeBill({ items: good, client: { ...KA_BUYER, pin: '', address: '4 Brigade Road' } })), ["The client's PIN code is missing."], 'buyer PIN missing');
   const noPin = makeBill({ items: good });
   noPin.data.profile = { ...SELLER, pin: '' };
-  eq(errs(noPin), ['Your business PIN code is missing. Add it in Settings → Company Details.'], 'seller PIN missing');
+  eq(errs(noPin), ['Your business PIN code is missing. Add it in Settings → Business details.'], 'seller PIN missing');
   eq(errs(noPin, { profile: SELLER }), [], 'seller PIN filled from the live business profile');
   eq(errs(makeBill({ items: good, type: 'proforma' })), ['Only tax invoices and credit notes need an e-invoice. This is a proforma / estimate.'], 'proforma refused');
   eq(errs(makeBill({ items: good, status: 'cancelled' })), ['This invoice is cancelled.'], 'cancelled refused');

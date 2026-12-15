@@ -2,6 +2,7 @@
 // Every date is fixed and the browser clock is frozen at FROZEN_AT, so the
 // screens look the same on every run. DiceCodes only, fake GSTINs.
 import { computeInvoiceTotals } from '../src/utils.js';
+import { SCREEN_NEWS } from '../src/utils/screenNews.js';
 
 export const FROZEN_AT = '2026-10-20T10:30:00+05:30';
 export const ID = 'dc-design-';
@@ -47,7 +48,9 @@ const [sharma, mehta, cafe, nordic] = CLIENTS;
 
 // [number, client, date, due, status, lines, paidPart]
 const INVOICES = [
-  [1, sharma, '2026-09-02', '2026-09-17', 'paid', [line(web, 1)], 1],
+  // v1.10.87 - one long line name, as real businesses type them: Reports tables
+  // with such names ran past their cards and nothing showed it.
+  [1, sharma, '2026-09-02', '2026-09-17', 'paid', [{ ...line(web, 1), name: 'dicecodes.example — website design, development and deployment (five pages, contact form)' }], 1],
   [2, mehta, '2026-09-05', '2026-09-20', 'paid', [line(stand, 10), line(cable, 10)], 1],
   [3, cafe, '2026-09-10', '2026-09-10', 'paid', [line(stand, 2)], 1],
   [4, nordic, '2026-09-14', '2026-10-14', 'overdue', [line(web, 1, 30000)], 0],
@@ -154,6 +157,11 @@ export async function seedBooks(app) {
     freegstbill_startedDismissed: '1',
     freegstbill_starBanner: JSON.stringify({ done: true }),
     freegstbill_supportNudge: JSON.stringify({ done: true }),
+    // v1.10.88 - no weekly star / support window (a first day in the future) and no thank-you cards.
+    freegstbill_weeklyAsk: JSON.stringify({ firstDay: '9999-12-31', starDone: true }),
+    // v1.10.88 - no "New on this screen" window: every screen of this version counts as seen.
+    freegstbill_screenNews: JSON.stringify({ version: SCREEN_NEWS.version, seen: Object.keys(SCREEN_NEWS.screens) }),
+    freegstbill_happyMoments: JSON.stringify({ gstr1: 'done', invoices100: 'done', restore: 'done', booksClosed: 'done' }),
     freegstbill_notifyAsked: '1',
     // No "What's new" slides: this version counts as seen.
     freegstbill_lastSeenVersion: (await json('/api/version')).current,

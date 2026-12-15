@@ -67,7 +67,7 @@ const CORE_TABLES = new Set([
 
 const DOC_COLLECTIONS = new Set([
   'templates', 'recurring', 'profiles', 'productions',
-  'cash-book', 'debit-notes', 'bank-statements', 'stock-adjustments', 'inquiries',
+  'cash-book', 'debit-notes', 'bank-statements', 'stock-adjustments', 'inquiries', 'transfers',
 ]);
 
 function tableNameFor(col) {
@@ -174,9 +174,10 @@ export async function supabaseApiFetch(url, options = {}) {
   const [pathname] = String(url).replace(/^\/api/, '').split('?');
   const body = options.body ? JSON.parse(options.body) : null;
   const parts = pathname.split('/').filter(Boolean);
+  const col = parts[0] === 'suppliers' ? 'vendors' : parts[0];
 
-  if (parts[0] === 'check-update') return { current: '1.10.86', latest: '1.10.86', updateAvailable: false };
-  if (parts[0] === 'version') return { current: '1.10.86' };
+  if (parts[0] === 'check-update') return { current: '1.10.89', latest: '1.10.89', updateAvailable: false };
+  if (parts[0] === 'version') return { current: '1.10.89' };
   if (parts[0] === 'lock' && parts[1] === 'status') return { enabled: false, unlocked: true };
 
   const companyId = await ensureActiveCompanyId();
@@ -252,7 +253,7 @@ export async function supabaseApiFetch(url, options = {}) {
   }
 
   // /vendors/:id/bank-details
-  if (parts[0] === 'vendors' && parts[1] && parts[2] === 'bank-details') {
+  if (col === 'vendors' && parts[1] && parts[2] === 'bank-details') {
     const id = decodeURIComponent(parts[1]);
     const { data, error } = await supabase
       .from('vendors')
@@ -293,7 +294,6 @@ export async function supabaseApiFetch(url, options = {}) {
   }
 
   // Core relational tables
-  const col = parts[0];
   if (CORE_TABLES.has(col)) {
     const tbl = tableNameFor(col);
     if (method === 'GET') {
@@ -449,6 +449,7 @@ export async function migrateLocalStorageToSupabase() {
 
   for (const col of CORE_TABLES) {
     const items = readCollection(col);
+    if (col === 'vendors') items.push(...readCollection('suppliers'));
     if (items.length === 0) continue;
     let rows = items.map((it) => toRow(col, it, companyId, userId));
 

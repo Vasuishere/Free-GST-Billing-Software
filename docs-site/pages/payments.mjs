@@ -19,7 +19,7 @@ export default [
   <tr><td><b>Date</b></td><td>The date on the receipt.</td></tr>
   <tr><td><b>Receipt No</b></td><td>Its number, such as RCP/2026-27/0012, or RCPT-... on older payments. See <a href="#numbers">Receipt numbers</a>.</td></tr>
   <tr><td><b>Client</b></td><td>Who paid you (<b>Received From</b>).</td></tr>
-  <tr><td><b>Against Invoice</b></td><td>The invoice it was for, or a dash if none.</td></tr>
+  <tr><td><b>Against Invoice</b></td><td>The invoice it was for, the invoices it paid when it was <a href="#settle-oldest">settled oldest first</a> (INV-1, INV-2), or a dash if none.</td></tr>
   <tr><td><b>Amount</b></td><td>The money received.</td></tr>
   <tr><td><b>Mode</b></td><td>Bank Transfer, UPI, Cash, Cheque, Card or Other.</td></tr>
   <tr><td><b>Actions</b></td><td>The printer prints it (<a href="#print">Printing</a>), the pencil edits it (<a href="#edit-receipt">Editing</a>), the bin deletes it (<a href="#delete">Deleting</a>).</td></tr>
@@ -40,10 +40,10 @@ export default [
 <p>Make a receipt whenever a customer pays you and wants a slip, or when you want a record of money received: a payment against an invoice, an advance before you have billed, a security deposit, or any other money in.</p>
 <div class="note info"><strong>Paid against an invoice on the Dashboard?</strong><p>If you record the payment on the invoice itself (the ${ui('₹')} Payment button on the <a href="dashboard.html#payments">Dashboard</a>), a receipt is made for you. You do not need to make another one here.</p></div>
 <ol class="steps">
-  <li><strong>Open the form</strong>Click ${ui('New Receipt')} at the top right. A box titled <b>New Payment Receipt</b> opens, with the next receipt number and today's date filled in.</li>
+  <li><strong>Open the form</strong>Click ${ui('New Receipt')} at the top right. A box titled <b>New Payment Receipt</b> opens, with the next receipt number and today's date filled in. The same box opens over the screen you are on from ${ui('Record payment')} on a client's card in <a href="clients.html#quick-actions">Clients</a>, from ${ui('Receive payment')} at the top of the <a href="dashboard.html#payments">Dashboard</a>, and from <b>Record payment (new receipt)</b> in the <a href="shortcuts.html#command-palette">quick search</a> (<kbd>Ctrl</kbd> + <kbd>K</kbd>); you stay on that screen after saving.</li>
   <li><strong>Pick the invoice, if there is one</strong>Under <b>Quick Select — Unpaid Invoices</b>, click the invoice being paid. The client, the amount still owed and the invoice number are filled in for you (<a href="#quick-select">more</a>).</li>
   <li><strong>Check the amount</strong>If the customer paid only part, change <b>Amount</b> to what they actually paid.</li>
-  <li><strong>Choose how they paid</strong>Pick the <b>Payment Mode</b> and type the UPI transaction ID, cheque number or bank reference in <b>Reference / Transaction No</b>.</li>
+  <li><strong>Choose how they paid</strong>Pick the <b>Payment Mode</b> and type the UPI transaction ID, cheque number or bank reference in <b>Reference No</b>.</li>
   <li><strong>Save</strong>Click ${ui('Save Receipt')}. You see "Receipt saved" and it appears in the list. Click the printer on its row to print it.</li>
 </ol>
 <p>The fields in the form:</p>
@@ -53,8 +53,8 @@ export default [
   <tr><td><b>Date</b></td><td>Today to start. Change it if the money came on another day.</td></tr>
   <tr><td><b>Received From (Client Name) *</b></td><td>Required. Who paid you. Filled in when you pick an invoice. As you type, your saved clients are suggested; pick one, or type any other name.</td></tr>
   <tr><td><b>Amount *</b></td><td>Required, more than 0. The money received, in rupees.</td></tr>
-  <tr><td><b>Payment Mode</b></td><td>Bank Transfer (the default), UPI, Cash, Cheque, Card or Other. Receipts in <b>Cash</b> also show in the <a href="cash-book.html#from-elsewhere">Cash book</a>.</td></tr>
-  <tr><td><b>Reference / Transaction No</b></td><td>Optional. UPI reference, cheque number, NEFT/IMPS UTR and so on. It prints on the receipt.</td></tr>
+  <tr><td><b>Payment Mode</b></td><td>Bank Transfer, UPI, Cash, Cheque, Card or Other. It starts on the mode of the last payment you recorded anywhere in the app (Cash the very first time), so a shop that is paid by UPI picks UPI once. Receipts in <b>Cash</b> also show in the <a href="cash-book.html#from-elsewhere">Cash book</a>.</td></tr>
+  <tr><td><b>Reference No</b></td><td>Optional. UPI reference, cheque number, NEFT/IMPS UTR and so on. It prints on the receipt.</td></tr>
   <tr><td><b>Against Invoice</b></td><td>Optional. The invoice number this money is for, typed exactly as on the invoice, for example INV/2026-27/0012. Leave it empty for an advance or other money. See <a href="#against-invoice">below</a>.</td></tr>
   <tr><td><b>Note (optional)</b></td><td>Anything else, such as "Advance for March order". It prints on the receipt.</td></tr>
 </table></div>
@@ -76,6 +76,31 @@ export default [
 <div class="note tip"><strong>Something wrong?</strong><p>"Client name required" or "Enter valid amount": fill in <b>Received From</b> and an <b>Amount</b> more than 0. The invoice did not become Paid: the number in <b>Against Invoice</b> must match exactly, including slashes and the year (picking from Quick Select avoids typing it), and the amount must cover what is owed. "Failed to save": the app could not reach its data; see <a href="troubleshooting.html#saving">Saving and working in the app</a>.</p></div>
 </section>
 
+<section id="settle-oldest">
+<h3>Settle oldest first: one payment for several invoices</h3>
+<p>A client often pays one round amount for several bills, such as ₹25,000 against three invoices and their old balance. Instead of a receipt per invoice, make one receipt and let the app share it out.</p>
+<ol class="steps">
+  <li><strong>Type the client</strong>In <b>Received From</b>, and leave <b>Against Invoice</b> empty (do not pick an invoice in Quick Select).</li>
+  <li><strong>Tick Settle oldest first</strong>The box appears under the form when the client owes something, with what they owe in all. If <b>Amount</b> is still empty, ${ui('Fill ₹…')} puts that total in.</li>
+  <li><strong>Check the split</strong>The box lists where the money goes: the client's <a href="clients.html#opening-balance">opening balance</a> first, if any is still due, then their unpaid invoices from the oldest invoice date, each with the amount it gets. The last one may be paid only in part ("of ₹…, rest still due"). Change <b>Amount</b> and the list follows.</li>
+  <li><strong>Save</strong>Click ${ui('Save Receipt')}. You see "Receipt saved: 3 invoices settled". Each invoice gets a payment for its share, with this receipt's number, and becomes Paid or Partial on the Dashboard.</li>
+</ol>
+<p>Money beyond everything the client owes stays as their credit, as a receipt on no invoice always has ("More than all they owe: ₹… stays as their credit"). Only invoices in your own currency (rupees) are settled, and quotations, challans, credit notes and cancelled invoices are never included.</p>
+<p>The receipt prints once, for the full amount, with all its invoices under <b>Against Invoice</b>. On the Dashboard, each invoice's Payment History shows its share; to change or delete a share, edit or delete the receipt here, which changes all its invoices together.</p>
+</section>
+
+<section id="receipt-tds">
+<h3>Client deducted TDS</h3>
+<p>A business client often pays less than the invoice because it kept back income-tax TDS and deposited it against your PAN. When the receipt is against <b>one</b> invoice (<b>Against Invoice</b> matches an Indian tax invoice, bill of supply or composition bill that does not already show TDS, and <b>Settle oldest first</b> is not ticked), a box <b>Client deducted TDS</b> appears under the form. It works as on the Dashboard (<a href="dashboard.html#payment-tds">TDS when recording a payment</a>):</p>
+<ol class="steps">
+  <li><strong>Tick it</strong>A section list, a rate box and a TDS amount box appear. If <b>Amount</b> was still what the invoice is owed, it drops by the TDS (untick it and it goes back).</li>
+  <li><strong>Section, then rate or amount</strong>Pick the section the client used; the usual rate fills in. Type the rate and the amount follows, or type the TDS amount from the client's payment advice and the rate follows. TDS is worked out on the value before GST.</li>
+  <li><strong>Check the line</strong>It says, for example, <b>Received ₹1,08,000 + TDS ₹10,000 = ₹1,18,000 settles INV/2026-27/0012</b>, or what is still due.</li>
+  <li><strong>Save</strong>Click ${ui('Save Receipt')}. The TDS is saved on the invoice first, exactly as the Dashboard does it, so the invoice is owed only its Net Receivable and shows in <a href="reports.html#tds-by-clients">Reports, TDS &amp; TCS</a>. Then the receipt's payment goes on it for the money that came in.</li>
+</ol>
+<p>The receipt itself is for the money received only. Editing or deleting the receipt changes or removes its payment, but the TDS stays on the invoice, as when you delete a payment on the Dashboard: to change or remove it, open the invoice and change TDS under ${ui('Customise')}.</p>
+</section>
+
 <section id="edit-receipt">
 <h2>Editing a receipt (Edit Payment Receipt)</h2>
 <p>Click the pencil on a receipt's row. The same form opens, titled <b>Edit Payment Receipt</b>, with everything filled in. Change what you need and click ${ui('Save Receipt')}. The receipt keeps its number.</p>
@@ -83,6 +108,7 @@ export default [
   <li>Changing the <b>Amount</b>, <b>Date</b> or <b>Payment Mode</b> of a receipt against an invoice updates the same payment on that invoice. It is not added twice.</li>
   <li>Changing <b>Against Invoice</b> to another invoice moves the payment: it is taken off the old invoice and recorded on the new one. Emptying it takes the payment off the old invoice.</li>
   <li>The receipt stays with the business it was made for, even if another business is selected while you edit it.</li>
+  <li>A receipt <a href="#settle-oldest">settled oldest first</a> opens with <b>Settle oldest first</b> ticked. Change the amount and the shares are worked out again: invoices it no longer reaches lose its payment. Untick it and type one invoice in <b>Against Invoice</b> to put the whole amount on that invoice instead.</li>
 </ul>
 <p>A receipt made from a Dashboard payment can be edited here too. You can also edit that payment on the Dashboard (Payment History, pencil), and its receipt follows.</p>
 </section>
@@ -99,19 +125,23 @@ export default [
 <p>Click the printer on a receipt's row. The receipt opens in a new window and your browser's print box appears. Choose your printer, or <b>Save as PDF</b> to keep or send it on WhatsApp or email. The window closes after printing.</p>
 <p>The printed receipt shows:</p>
 <ul>
-  <li>Your business name, address and GSTIN (from <a href="settings.html#company-details">Company details</a> of the business selected now), and the heading <b>PAYMENT RECEIPT</b>;</li>
+  <li>Your business name, address and GSTIN (from <a href="settings.html#company-details">Business details</a> of the business selected now), and the heading <b>PAYMENT RECEIPT</b>;</li>
   <li><b>Receipt No</b>, <b>Date</b>, <b>Received From</b>, the client's <b>Address</b> (when the receipt was made from Quick Select), <b>Payment Mode</b>, and <b>Reference No</b> and <b>Against Invoice</b> when filled in;</li>
   <li>the amount in large figures, and in words underneath, then the note;</li>
   <li>signature lines for <b>Received By</b> and <b>Authorized Signatory</b>.</li>
 </ul>
 <p>A payment recorded on the Dashboard also has a fuller receipt with the invoice total and balance, printed on A5 from the invoice's Payment History. See <a href="dashboard.html#receipt">The payment receipt</a>.</p>
-<div class="note tip"><strong>Something wrong?</strong><p>"Your browser blocked the print window": allow pop-ups for the app in your browser (the icon at the right of the address bar) and click the printer again. See <a href="troubleshooting.html#print-blocked">Print does nothing</a>. It says "Your Business": fill in your business name in Settings, Company details.</p></div>
+<div class="note tip"><strong>Something wrong?</strong><p>"Your browser blocked the print window": allow pop-ups for the app in your browser (the icon at the right of the address bar) and click the printer again. See <a href="troubleshooting.html#print-blocked">Print does nothing</a>. It says "Your Business": fill in your business name in Settings, Business details.</p></div>
 </section>
 
 <section id="delete">
 <h2>Deleting a receipt</h2>
-<p>Click the bin on the receipt's row. The app asks "Delete this receipt?"; click ${ui('Delete')} to remove it. This cannot be undone.</p>
-<p>Deleting a receipt removes only the receipt. A payment it recorded on an invoice stays on the invoice, so the invoice stays Paid or Partial. If the payment itself was a mistake, delete it from the invoice's Payment History on the <a href="dashboard.html#payments">Dashboard</a>; that also removes its receipt.</p>
+<p>Click the bin on the receipt's row. The app asks "Delete this receipt?".</p>
+<ul>
+  <li>When the receipt paid an invoice (or several, when it was <a href="#settle-oldest">settled oldest first</a>), it also asks <b>Also remove this payment from INV-…?</b>, with <b>Yes, remove it from INV-… too</b> chosen. Click ${ui('Delete')}: the receipt goes, and its payment comes off those invoices, which go back to Unpaid or Partial. Pick <b>No, keep the payment on INV-…</b> first to delete only the receipt and leave the invoices as they are.</li>
+  <li>A receipt on no invoice is simply removed.</li>
+</ul>
+<p>The message "Receipt deleted" has an ${ui('Undo')} button for 10 seconds: it brings the receipt back, and its payments on the invoices too.</p>
 </section>
 
 <section id="from-invoice">
@@ -135,7 +165,7 @@ export default [
 <section id="what-it-is">
 <h2>What the cash book is for</h2>
 <p>Use it for cash that does not belong on an invoice or a bill: money taken at the counter, an advance from a customer, salary paid in cash, tea and snacks, auto fare, money you take home, or cash you deposit in the bank. Each entry is either <b>Money in</b> or <b>Money out</b>, with an amount, a date, a name (who or what) and a note if you like.</p>
-<p>Open it from ${ui('Cash book')} in the sidebar. If you do not see it, tick <b>Cash book</b> under <b>Menu</b> in <a href="settings.html#features">Settings, Features</a> and save. It is on to start, whatever your business type.</p>
+<p>Open it from ${ui('Cash & bank')} in the sidebar (it was called Cash book before). If you do not see it, tick <b>Cash book</b> under <b>Menu</b> in <a href="settings.html#features">Settings, Features</a> and save. It is on to start, whatever your business type.</p>
 <p>Each business has its own cash book, like its expenses and receipts. Switching the business at the top of the sidebar shows that business's cash.</p>
 <p>The screen has, from top to bottom: the <a href="#cash-in-hand">cash in hand cards</a>, the <a href="#add-entry">entry form</a>, the <a href="#filters">dates and search</a> bar, and the <a href="#list">list</a> with its <a href="#export">Print / PDF, Excel and CSV</a> buttons.</p>
 <figure><img src="assets/img/cash-book.png" alt="The Cash book: cash in hand, today and this month cards, the New entry form with Money in and Money out, the search bar, and the month's list with an opening balance, tea, auto fare, a cash sale, an invoice payment and a bank deposit, each with its running balance." loading="lazy"><figcaption>The cash book for a month. The invoice payment received in cash comes in by itself, and the balance runs down the right.</figcaption></figure>
@@ -194,6 +224,7 @@ export default [
 <p><strong>Counted once.</strong> Recording a payment on the Dashboard also makes a receipt, and a receipt against an invoice also records a payment on it. It is the same money, so the cash book shows it once, as the receipt.</p>
 <p><strong>Paying suppliers.</strong> Record a cash payment to a supplier on the purchase bill (green ${ui('₹')} button in Purchases), not here: it then shows here once, and the bill's balance goes down too. A bill marked Paid from the Status dropdown is not counted as cash (how it was paid is not known). If you added supplier payments here by hand before, and now record them on the bill as well, delete your own entry. See <a href="purchases.html#payments-cash-book">Cash payments and the Cash book</a>.</p>
 <p>Invoices and receipts in another currency (export invoices in dollars, for example) are left out: the cash book is in rupees.</p>
+<p>Cash moved to or from the bank and the owner's cash in or out, made with <a href="#move-money">Move money</a>, show here too, labelled such as "Moved to HDFC Current".</p>
 </section>
 
 <section id="cash-in-hand">
@@ -219,7 +250,7 @@ export default [
 <h3>Changing or deleting an entry (Edit entry)</h3>
 <p>Your own entries have a pencil and a bin under <b>Actions</b>. The pencil opens the entry in a small <b>Edit entry</b> window, with the same boxes as the New entry form (on a phone it comes up from the bottom of the screen). Change it and click ${ui('Save')} or press Enter. ${ui('Cancel')}, the ${ui('X')}, Esc or a click outside the window leave it as it was. The New entry form at the top is not touched, so you can go back to adding straight away.</p>
 <p>${ui('Delete')} at the bottom left of the window deletes the entry, after the same question as the bin below.</p>
-<p>The bin deletes the entry. The app asks first, saying how cash in hand will change ("Money out of ₹200.00 on 05 Oct 2026 (Auto) is removed from the cash book..."). Click ${ui('Delete')}. This cannot be undone.</p>
+<p>The bin deletes the entry. The app asks first, saying how cash in hand will change ("Money out of ₹200.00 on 05 Oct 2026 (Auto) is removed from the cash book..."). Click ${ui('Delete')}. The message <b>Cash entry of ₹… deleted</b> has an ${ui('Undo')} button for about ten seconds: it puts the entry back as it was.</p>
 <p>Lines from invoices, receipts and expenses have no pencil or bin. Change them where they were made (<a href="#from-elsewhere">see above</a>).</p>
 </section>
 
@@ -244,10 +275,56 @@ export default [
 <div class="note tip"><strong>Something wrong?</strong><p>"Nothing to export": no lines are shown for the dates and search chosen; widen the dates. Print / PDF does nothing: allow pop-ups for the app; see <a href="troubleshooting.html#print-blocked">Print does nothing</a>.</p></div>
 </section>
 
+<section id="accounts">
+<h2>Cash &amp; bank accounts</h2>
+<p>The ${ui('Accounts')} tab (next to ${ui('Cash')} at the top) shows where your money is: <b>Cash in hand</b> and one card for each bank account you added in <a href="settings.html#payment-accounts">Settings, Payment accounts</a>. Each card shows the balance today. If you have not added a bank account yet, a card called <b>Bank</b> holds the money paid by bank, UPI, cheque or card.</p>
+<p>Every rupee recorded in the app lands in one account by itself. You do not type anything twice:</p>
+<div class="table-wrap"><table>
+  <tr><th>Money</th><th>Goes to</th></tr>
+  <tr><td>Paid in <b>Cash</b> (invoice payments, receipts, expenses, payments to suppliers, your cash book entries)</td><td>Cash in hand</td></tr>
+  <tr><td>Paid any other way, with a bank account chosen on the form</td><td>That bank account</td></tr>
+  <tr><td>An invoice payment with no account chosen</td><td>The bank account printed on that invoice</td></tr>
+  <tr><td>UPI with no account chosen</td><td>The bank account that has your UPI ID, when only one has it</td></tr>
+  <tr><td>Anything else, and records made before this update</td><td>Your default bank account (the one with the star in Settings)</td></tr>
+</table></div>
+<p>When you have more than one bank account, the payment forms (Record Payment on the Dashboard, Receipts, Expenses and Record payment to supplier) show a small <b>Bank account</b> box after the payment mode. Leave it at <b>Usual account</b>, or pick the account the money went into or came out of. It does not show for Cash.</p>
+<p>Under each bank card, <b>Statement: 12 matched, 3 to match</b> appears when a statement imported in <a href="#bank-matching">Bank matching</a> has the same bank name.</p>
+</section>
+
+<section id="account-opening">
+<h3>Opening balance of an account</h3>
+<p>Click <b>Set opening balance</b> under a card. Type the money in that account at the start of a day (from your passbook, or the cash you counted) and the <b>As on</b> date, then click ${ui('Save')}. An overdrawn bank account (OD or CC) is typed with a minus, such as -25000.</p>
+<p>Payments of that account dated before the opening balance are taken as already in it, so nothing counts twice. Use the day you started, or the day before your first entry: if payments are dated before it, they do not reduce the balance. When you save an expense dated before an account's opening balance, the app tells you so.</p>
+<p>The card then shows "Opening ₹50,000.00 on 01 Apr 2026"; click it to change or delete it. Each account has one opening balance; saving a new one replaces it.</p>
+<p>For cash you can still add an entry with category <b>Opening balance</b> in the cash book, as before. Use one way or the other, not both.</p>
+</section>
+
+<section id="move-money">
+<h3>Moving money (deposit, withdrawal, owner's money)</h3>
+<p>Click ${ui('Move money')} at the top of the Accounts tab. Choose <b>What happened</b>:</p>
+<div class="table-wrap"><table>
+  <tr><th>What happened</th><th>Out of</th><th>Into</th></tr>
+  <tr><td>Cash to bank (deposit)</td><td>Cash in hand</td><td>A bank account</td></tr>
+  <tr><td>Bank to cash (withdrawal)</td><td>A bank account</td><td>Cash in hand</td></tr>
+  <tr><td>Bank to bank</td><td>A bank account</td><td>Another bank account (shows when you have two or more)</td></tr>
+  <tr><td>Owner put money in</td><td>-</td><td>Cash or a bank account</td></tr>
+  <tr><td>Owner took money out</td><td>Cash or a bank account</td><td>-</td></tr>
+</table></div>
+<p>Then type the amount and the date, add a note if you like (a deposit slip number), and click ${ui('Save')}. Both balances change at once: a deposit is money out of the cash book and money into the bank. To change or delete it, click ${ui('Change')} on its line in the ledger. After a delete (a move or an opening balance), ${ui('Undo')} on the message brings it back for about ten seconds.</p>
+<p>Use Move money for cash you put in the bank, instead of a cash book entry with category Deposit to bank: that entry takes the cash out but does not put it in the bank.</p>
+<p>"Choose two different accounts", "Enter an amount more than 0" or "Enter a date" say what to fix; nothing is saved until it is right. Moves are saved in your backup with <b>Expenses</b>, and closing the books (<a href="backup.html#close-books">Close the books</a>) locks them like other entries.</p>
+</section>
+
+<section id="ledger">
+<h3>The ledger of an account</h3>
+<p>Below the cards, choose an account and the dates (This month, Last month, This financial year, All dates or Choose dates). The list is that account's ledger: the opening balance brought forward, each line oldest first with the balance after it, and the closing balance with the money in and out.</p>
+<p>Each line says what it was. Click the dashed label to open the invoice, receipt, expense or purchase bill it came from; a move or an opening balance opens for you to change it. ${ui('Print / PDF')}, ${ui('Excel')} and ${ui('CSV')} save the ledger shown.</p>
+</section>
+
 <section id="bank-matching">
 <h2>Bank matching</h2>
 <p>Bank matching checks your bank statement against your books: every payment that came into or went out of the bank should be on an invoice, a purchase bill or an expense. It shows which lines are matched and which are still to match, and records the payments you have not entered yet.</p>
-<p>Open ${ui('Cash book')} in the sidebar and click ${ui('Bank matching')} next to the title at the top (${ui('Cash')} goes back). Each business has its own statements, like its cash book.</p>
+<p>Open ${ui('Cash & bank')} in the sidebar and click ${ui('Bank matching')} next to the title at the top (${ui('Cash')} goes back). Each business has its own statements, like its cash book.</p>
 </section>
 
 <section id="bank-import">
@@ -255,6 +332,7 @@ export default [
 <ol class="steps">
   <li><strong>Download it</strong>In your net-banking, open the account statement for the dates you want and download it as <b>CSV</b> or <b>Excel (.xlsx)</b>. Old Excel files (.xls) cannot be read: open them in Excel and save as .xlsx or CSV.</li>
   <li><strong>Bank</strong>Leave <b>Find out from the file</b>: SBI, HDFC, ICICI, Axis, Kotak, PNB and Yes Bank are recognised from their columns. Other banks work when the file has a date, a description and either Debit and Credit columns or one Amount column (with a minus for money out, a Dr / Cr column, or written as 500.00 Dr). If the lines come out wrong, choose your bank here and import again.</li>
+  <li><strong>Another bank</strong>If your bank is not in the list, pick <b>Other bank (type its name)</b> and type its name, for example Punjab &amp; Sind Bank. The file is read by its column names as above, and the statement is saved under the name you typed.</li>
   <li><strong>Import</strong>Click ${ui('Import statement (CSV or Excel)')} and choose the file. You see, for example, "4 lines read (HDFC)".</li>
 </ol>
 <p>Each line keeps its date, description, the amount in or out, and the bank's reference (cheque, UTR or reference number) when the bank gives one. Dates may be written 05/11/2026, 05-Nov-2026 or 5 November 2026. Opening balance and total rows are left out. A statement of more than 1,000 lines is kept in parts ("part 1 of 3"), each listed under the statements.</p>
@@ -306,7 +384,7 @@ export default [
 <section id="two-ways">
 <h2>Two ways to set one up</h2>
 <ul>
-  <li><strong>From an invoice</strong> (recommended): make the first invoice as usual, and under ${ui('Customize')} tick <a href="invoice-options.html#recurring">Make this a recurring invoice</a>. This keeps everything on the invoice, including HSN/SAC codes, discounts, taxes, place of supply, terms and options, and lets you set <b>Every N</b> and an end date or number of invoices.</li>
+  <li><strong>From an invoice</strong> (recommended): make the first invoice as usual, and under ${ui('Customise')} tick <a href="invoice-options.html#recurring">Make this a recurring invoice</a>. This keeps everything on the invoice, including HSN/SAC codes, discounts, taxes, place of supply, terms and options, and lets you set <b>Every N</b> and an end date or number of invoices.</li>
   <li><strong>From the Recurring screen</strong>: ${ui('New Template')} with a client, frequency, next date, when to stop, type and simple item lines (<a href="#template-form">below</a>). Quicker, but the item lines have no HSN/SAC code or discount.</li>
 </ul>
 <p>Both appear in the same <a href="#list">Recurring Templates</a> list and are made into invoices the same way.</p>
@@ -378,6 +456,7 @@ export default [
 <h2>Invoices due for generation</h2>
 <p>When an <b>Active</b> template's next date has come and its invoice has not been made yet, an orange box at the top says, for example, "<b>2 invoices due for generation</b>", with one button per template showing the client and frequency (such as "Sharma Traders — Monthly").</p>
 <p>Usually you do nothing: the app makes them by itself within the hour (<a href="#automatic">see below</a>). Click a button to make that invoice straight away; it works exactly like <a href="#generate-now">Generate Now</a>. Paused templates never show here.</p>
+<p>With two or more due, ${ui('Generate all due (N)')} comes first: it makes every one of them in one go, one after the other, each exactly like its own button. Then a small window lists the invoices made, each with a printer (opens its PDF in a new tab, to print) and a WhatsApp button (sends it to the client, as from the invoice list). Esc or ${ui('Close')} closes it. With one invoice made, the message itself has ${ui('Print')} and ${ui('WhatsApp')}. If one could not be made (such as a template that has reached its end), a red message says how many and why.</p>
 </section>
 
 <section id="automatic">

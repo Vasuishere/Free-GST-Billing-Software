@@ -15,16 +15,29 @@ export default [
 <p>From top to bottom:</p>
 <ul>
   <li><strong>Your business</strong>. Click the name for <b>Edit business details</b> and, if you have more than one business, to <a href="#switch-business">switch</a>. The pencil beside it opens <a href="#menu-groups">Customise menu</a>.</li>
-  <li><strong>The screens</strong>, in three groups: <b>Sales</b> (Dashboard, New Invoice, Clients, Receipts, Recurring), <b>Stock &amp; buying</b> (Products, Purchases, Expenses) and <b>Money &amp; reports</b> (Cash book, Reports, GST Returns, Income Tax). Features you <a href="settings.html#features">turn off</a> disappear from here; a group with nothing left in it is not shown.</li>
+  <li><strong>The screens</strong>, in three groups: <b>Sales</b> (Dashboard, New Invoice, Clients, Receipts, Recurring), <b>Stock &amp; buying</b> (Products, Purchases, Suppliers) and <b>Money &amp; reports</b> (Expenses, Cash &amp; bank, Reports, GST Returns, Income Tax). <b>Dashboard</b> opens the <a href="dashboard.html">Dashboard</a>, with your invoice list. <b>Suppliers</b> opens Purchases on its <a href="purchases.html#suppliers">Suppliers</a> tab; it shows when Purchases is on. Features you <a href="settings.html#features">turn off</a> disappear from here; a group with nothing left in it is not shown.</li>
   <li><strong>Update to v…</strong>, when a new version is out.</li>
+  <li>Arranged your menu before version 1.10.88? If you had not changed the <b>Stock &amp; buying</b> group, Expenses moves to <b>Money &amp; reports</b> by itself. If you had, Expenses stays where you put it; move it in <a href="#menu-groups">Customise menu</a> if you like. Suppliers appears just after Purchases.</li>
   <li><a href="#support"><strong>Support &amp; About</strong></a> and <strong>Settings</strong>. Updating, backup ZIPs, restarting and stopping the app are in Settings (<a href="settings.html#updates">App &amp; updates</a> and <a href="backup.html#backup-zip">Data &amp; Backups</a>); the Control Panel moved there in version 1.10.86.</li>
   <li><a href="#menu-dots">Red dots</a> on the screens that need you.</li>
 </ul>
 <p>At the end of the Dashboard, below the invoices, a small line shows the app's version, a link to DiceCodes and <a href="#support">Support</a>. It is never printed.</p>
-<p>The ☰ button beside the app name shrinks the sidebar to a slim strip of icons and gives the page more room; it is highlighted while the menu hides itself. Point at the strip to open it; in the strip a thin line separates the groups. Click ☰ again to keep the menu open.</p>
-<p><b>At the top of every screen</b> is one line. On the left is the screen's name with its ${ui('?')} (point at it for a line about the screen; click it for this guide), a count such as <b>12 invoices</b>, and the screen's own choices (the Dashboard's <b>Totals for</b>, the year on Income Tax). On the right are the <b>Search…</b> box, which opens <a href="#command-palette">Quick search</a>, then the screen's buttons: its main button keeps its words (${ui('New Invoice')}, ${ui('Add Product')}, ${ui('Add Purchase Bill')}), the others are small icons (point at one to see its name). In a narrower window the search box becomes a magnifying glass, and then the small icons move into a ${ui('⋯')} button, where they have their names. <b>At the far right</b> are the app's own small buttons: <b>?</b> has <b>User guide (opens in your browser)</b>, which opens this guide (it needs internet), and <b>Keyboard shortcuts (Ctrl+/)</b>; the 🔔 bell opens <a href="#notifications">Notifications</a>, the Wi-Fi button turns <a href="security.html#offline-mode">Offline mode</a> on or off and shows what it changes (it turns orange, with a line through it, while Offline mode is on), the moon or sun switches <a href="#dark-mode">dark mode</a>. To lock the app, use <b>Lock</b> on the Dashboard (when a <a href="settings.html#lock">PIN</a> is set). On a phone they sit in the bar at the top, beside the ☰ menu button, with a magnifying glass for the search; under that bar is the screen's name with its main button and ${ui('⋯')}. You can hide or reorder them in <a href="settings.html#features-menu">Settings → Features</a>.</p>
+<p>The button beside the app name (an arrow pointing left) collapses the menu to a slim strip of icons and gives the page more room. It stays collapsed until you open it again: click the same button (now an arrow pointing right) or press <kbd>Ctrl</kbd> + <kbd>B</kbd>. Point at an icon to see its name. In the strip every item is shown, with a thin line between the groups. On a PC, <b>Free forever</b> sits in the top bar, just before Search.</p>
+<p><b>At the top of every screen</b> is one line. On the left is the screen's name with its ${ui('?')} (point at it for a line about the screen; click it for this guide), a count such as <b>12 invoices</b>, and the screen's own choices (the Dashboard's <b>Totals for</b>, the year on Income Tax). On the right are the <b>Search…</b> box, which opens <a href="#command-palette">Quick search</a> (<kbd>Ctrl</kbd> + <kbd>K</kbd>), then ${ui('Lock')}, which locks the app at once (only when a <a href="settings.html#lock">PIN</a> is set; or press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd>), the screen's main button (${ui('Add Product')}, ${ui('Add Purchase Bill')}…; on the Dashboard ${ui('New Invoice')} sits above the invoice list instead), the 🔔 bell, which opens <a href="#notifications">Notifications</a>, and the gear. In a narrower window the search box becomes a magnifying glass. On a phone the bar at the top has the ☰ menu button, the app name, your business, the search, Lock, the bell and the gear; under it is the screen's name with its main button.</p>
+<p>Every button shows what it does when you rest the mouse on it or move to it with the <kbd>Tab</kbd> key.</p>
 <p>On a narrow screen, the sidebar folds away behind the ☰ menu button.</p>
-<figure class="narrow"><img src="assets/img/dashboard-phone.png" alt="The Dashboard on a phone: the ☰ menu button, app name, business name and the ?, bell, Wi-Fi and moon buttons in the bar at the top, then the Dashboard buttons, the overdue banner, the Totals for box and the total cards one under another." loading="lazy"><figcaption>The Dashboard at phone width.</figcaption></figure>
+<figure class="narrow"><img src="assets/img/dashboard-phone.png" alt="The Dashboard on a phone: the ☰ menu button, app name and business name in the bar at the top, then the overdue banner, the Totals for box and the total cards one under another." loading="lazy"><figcaption>The Dashboard at phone width.</figcaption></figure>
+</section>
+
+<section id="gear-menu">
+<h3>The gear menu</h3>
+<p>Click the gear (it says <b>More</b> when you point at it) for the rest of the buttons, with their names. From top to bottom:</p>
+<ul>
+  <li><b>This screen's other buttons</b>, for example ${ui('Customise Dashboard')}, ${ui('Import / export CSV')} and ${ui('Import IRN')} on the Dashboard, ${ui('Import CSV')} and ${ui('Bulk edit')} on Products, ${ui('GST Portal')} on GST Returns.</li>
+  <li><b>The app's buttons</b>: ${ui('User guide')} (opens this guide in your browser; it needs internet), ${ui('Keyboard shortcuts')} (see <a href="#keyboard">Keyboard shortcuts</a>), ${ui('Pair a phone or tablet')} (see <a href="phone.html">Use on a phone or tablet</a>), ${ui('Offline mode: on')} or ${ui('Offline mode: off')} (see <a href="security.html#offline-mode">Offline mode</a>), ${ui('Dark mode')} or ${ui('Light mode')} (see <a href="#dark-mode">Dark mode</a>) and ${ui('All settings')}.</li>
+  <li><b>Accessibility</b>: four tick switches, ${ui('High contrast')}, ${ui('Bigger buttons and spacing')}, ${ui('Reduce motion')} and ${ui('Always show keyboard focus')}. Ticking one keeps the menu open, so you can tick several. They are also in <a href="settings.html#appearance">Settings → Appearance</a>. Invoices, PDFs and prints never change with them.</li>
+</ul>
+<p><kbd>Esc</kbd> or a click elsewhere closes the menu. You can hide the bell and the app's buttons, or change their order, in <a href="settings.html#features-menu">Settings → Features</a>.</p>
 </section>
 
 <section id="menu-dots">
@@ -32,15 +45,17 @@ export default [
 <p>A small red dot on a menu item means something there needs you. Point at it (or at the item) to read why, for example "2 overdue invoices". A number in the dot says how many.</p>
 <div class="table-wrap"><table>
   <tr><th>Item</th><th>The dot means</th><th>It goes away when</th></tr>
-  <tr><td><b>Dashboard</b></td><td>Invoices whose due date has passed and are not fully paid (the same ones as the bell's <b>overdue invoices</b>).</td><td>You record the payment.</td></tr>
-  <tr><td><b>Recurring</b></td><td>Recurring invoices the app made today, or a template that is due and was not made yet (the app was off).</td><td>The next day, or once the invoice is made (${ui('Generate Now')}).</td></tr>
+  <tr><td><b>Dashboard</b></td><td>Invoices whose due date has passed and are not fully paid (the same ones as the bell's <b>overdue invoices</b>), and return claims waiting more than 30 days (with returns and RTO on).</td><td>You record the payment, or the claim is settled.</td></tr>
+  <tr><td><b>Recurring</b></td><td>Recurring invoices the app made today, a template that is due and was not made yet (the app was off), one that will be made in the next 3 days, or one that has ended or ends this month.</td><td>The next day, or once the invoice is made (${ui('Generate Now')}), or you change or switch off the template.</td></tr>
+  <tr><td><b>Clients</b></td><td>Clients who owe more than their <a href="clients.html#credit-limit">credit limit</a>.</td><td>They pay, or you change the limit.</td></tr>
+  <tr><td><b>Cash &amp; bank</b></td><td>Bank statement lines still to match, imported more than 7 days ago.</td><td>You match or ignore them in Bank matching.</td></tr>
   <tr><td><b>Products</b></td><td>Products at or below your low-stock limit.</td><td>You add stock, or turn stock alerts off in <a href="settings.html#stock">Settings</a>.</td></tr>
   <tr><td><b>GST Returns</b></td><td>A return due in the next 10 days. Point at it to see which and when.</td><td>The date passes, or you mark that month's GSTR-1 / GSTR-3B <b>Filed</b> on GST Returns.</td></tr>
   <tr><td><b>Settings</b></td><td>A new version of the app is out.</td><td>You update, or close the update message for that version.</td></tr>
   <tr><td>Any screen</td><td>"New in this update": the screen got something new in the latest update.</td><td>You open that screen once.</td></tr>
 </table></div>
 <p>A closed group shows one dot on its name when an item inside has one; so does a group whose item you took out of the menu in <a href="#menu-groups">Customise menu</a>. In the slim icon menu the dot sits on the icon (or on the group's thin line). On a phone, the ☰ menu button has a dot when anything inside the menu does.</p>
-<p>The dots and the 🔔 <a href="#notifications">bell</a> always agree: ${ui('Mark all as read')} in the bell clears the same dots, and they come back together when something new happens. They are checked when the app opens, when you go to another screen, a moment after you save an invoice, product, purchase or template, and every 10 minutes. To turn them off, untick <b>Red dots in the menu</b> in <a href="settings.html#appearance">Settings → Appearance</a>; the bell keeps working.</p>
+<p>The dots and the 🔔 <a href="#notifications">bell</a> always agree: ${ui('Mark all as read')} in the bell clears the same dots, and they come back together when something new happens. They are checked when the app opens, when you go to another screen, a moment after you save an invoice, product, purchase or template, and every 10 minutes. To turn them off, untick <b>Red dots in the menu</b> in <a href="settings.html#appearance">Settings → Appearance</a>; the bell keeps working. To stop one kind of reminder in both places, untick it in <a href="settings.html#reminders">Settings → Features → Reminders</a>.</p>
 </section>
 
 <section id="menu-groups">
@@ -61,14 +76,14 @@ export default [
 <section id="support">
 <h2>Support &amp; About</h2>
 <p>Who makes the app, and how to help it grow. Free ways come first: star it on GitHub, tell another business, report a bug or ask for a feature. If you want to give money, scan the UPI QR with any UPI app, for any amount. The page also lists what DiceCodes builds for businesses: custom software and web apps, changes to this app, setup and data migration, support plans, AI integration and automation, and mobile apps.</p>
-<p>The app stays free whatever you choose. Nothing is locked, and nothing is ever printed on your invoices. Once you have made 10 invoices, the Dashboard shows a small <a href="dashboard.html#support-card">support card</a> once a day; ${ui('Not today')} hides it until tomorrow and ${ui('Hide for 7 days')} for a week.</p>
+<p>The app stays free whatever you choose. Nothing is locked, and nothing is ever printed on your invoices. Once you have made 10 invoices, the Dashboard shows a small <a href="dashboard.html#support-card">support card</a> once a week (not every day); ${ui('Not now')} hides it for the rest of that day and ${ui('Hide for 30 days')} for a month. Right after a big moment (your first GSTR-1 file downloaded, your 100th invoice, a backup restored, or the books closed for a period) a one-time thank-you takes its place that day; each of these shows only once, and ${ui('Not now')} closes it for good.</p>
 <p>Scanning the QR fills in the payment note "Free GST Billing support - <i>your business name</i>", so DiceCodes can thank you; untick <b>Include my business name</b> to leave it out. The page also shows how much users have given so far and what it is going towards.</p>
-<p>Once a month at most, a one-line note at the top of the app asks for a star on GitHub. ${ui('✕')} hides it for 30 days; ${ui('Star on GitHub')} or ${ui('Already starred')} hides it for good. It never appears while you are making an invoice.</p>
+<p>Once a week, the first time you open the app in the morning (5 am to noon), a small window asks: <b>Enjoying Free GST Billing?</b> A star on GitHub or any amount by UPI keeps it free for every business. ${ui('⭐ Star on GitHub')} opens the app's GitHub page (a free account is needed to give a star), ${ui('Support with UPI')} opens <a href="support.html">Support &amp; About</a>, ${ui('Share on WhatsApp')} opens WhatsApp with a short message about the app, ${ui('Already did ✓')} stops the star part (a support-only note then comes once a month), and ${ui('Later')} (or Esc, or a click outside) closes it until next week. If you do not open the app on a morning that week, it waits for the next morning you do. It never shows on the first day you use the app, over another window or the PIN screen, or on a paired phone, and on a day it shows the Dashboard's support card waits for the next day.</p>
 </section>
 
 <section id="switch-business">
 <h2>Switching business</h2>
-<p>Click the business name at the top of the sidebar to open its list. <b>Edit business details</b> opens your business's details in <a href="settings.html#company-details">Settings</a>. With more than one business saved, choose another to switch. Every screen changes to that business's invoices, purchases, expenses, receipts, recurring invoices, reports and returns. <b>Manage profiles…</b> opens <a href="settings.html#multiple-businesses">Settings</a>.</p>
+<p>Click the business name at the top of the sidebar to open its list. <b>Edit business details</b> opens your business's details in <a href="settings.html#company-details">Settings</a>. With more than one business saved, choose another to switch. Every screen changes to that business's invoices, purchases, expenses, receipts, recurring invoices, reports and returns. <b>+ Add another business</b>, under the names, sets up another business with its own invoices, numbering and GST details: Settings opens on an empty Business details form (the business you were on is kept in <a href="settings.html#business-profiles">Your businesses</a> first). Fill it in and click ${ui('Save business details')}. <b>Manage businesses…</b> opens <a href="settings.html#multiple-businesses">Settings</a>.</p>
 </section>
 
 <section id="notifications">
@@ -81,10 +96,23 @@ export default [
   <tr><td>🔁 <b>N recurring invoices auto-generated today</b></td><td>The app made invoices from your <a href="recurring.html#automatic">recurring templates</a> today. Check them and download the PDFs.</td><td>Dashboard</td></tr>
   <tr><td>⚠ <b>N overdue invoices</b></td><td>Tax invoices, bills of supply and composition bills not fully paid whose <b>Due Date</b> has passed. The first three numbers are shown. Quotations, proformas, challans, credit notes and cancelled invoices never appear.</td><td>Dashboard (see <a href="dashboard.html#overdue">Overdue invoices and reminders</a>)</td></tr>
   <tr><td>⏰ <b>N invoices due in next 3 days</b></td><td>Unpaid sales whose due date is today or within 3 days, with the client's name. A good time for a polite reminder.</td><td>Dashboard</td></tr>
-  <tr><td>📋 <b>N GST filings due in next 10 days</b></td><td>GSTR-1, GSTR-3B, TDS, TCS, advance tax and ITR dates coming up, with how many days are left ("today" or "4d"). A month's GSTR-1 or GSTR-3B marked <b>Filed</b> on GST Returns (month view) is left out.</td><td>GST Returns (see <a href="gst-returns.html#filing-guide">the filing guide</a>)</td></tr>
+  <tr><td>🔁 <b>Rent invoice for Ravi Traders will be made on 5 Dec</b></td><td>A <a href="recurring.html#automatic">recurring invoice</a> will be made in the next 3 days (named by its first item and the client). Several say <b>N recurring invoices will be made in the next 3 days</b>.</td><td>Recurring</td></tr>
+  <tr><td>🔁 <b>N recurring invoices ending</b></td><td>A recurring template that is still switched on has reached its end date or its number of invoices, or ends this month. Change the end, or switch it off.</td><td>Recurring</td></tr>
+  <tr><td>📝 <b>N quotations not turned into an invoice after 7 days</b></td><td>Quotations and proformas from the last 90 days not yet converted to an invoice (or a sales order). A good time to follow up with the client.</td><td>Dashboard</td></tr>
+  <tr><td>🚚 <b>N challans and sales orders not invoiced after 7 days</b></td><td>Delivery challans not yet taken over by an invoice, and sales orders not fully invoiced, from the last 90 days.</td><td>Dashboard (the Sales orders folder when one is an order)</td></tr>
+  <tr><td>💳 <b>N clients over the credit limit</b></td><td>Clients who owe more than the <a href="clients.html#credit-limit">credit limit</a> on their client form, worked out as on Clients.</td><td>Clients</td></tr>
+  <tr><td>🏦 <b>N bank lines to match</b></td><td>Lines of a bank statement imported more than 7 days ago that are still not matched or ignored.</td><td>Cash &amp; bank, Bank matching</td></tr>
+  <tr><td>↩ <b>N return claims waiting more than 30 days</b></td><td>With online orders' returns and RTO on: claims not filed, filed with no answer, or approved but not fully paid, for more than 30 days.</td><td>Dashboard, Returns folder</td></tr>
+  <tr><td>🧾 <b>Deposit ₹X TDS by 7 Dec</b></td><td>Last month you deducted TDS on purchase bills (or collected TCS on invoices). It is deposited by the 7th of this month; March's by 30 April. Shown from the 1st until that date.</td><td>Reports, TDS &amp; TCS</td></tr>
+  <tr><td>🧾 <b>Send the quarterly TDS summary to your CA</b></td><td>A week before 31 July, 31 October, 31 January and 31 May, when the quarter before had TDS on purchase bills (Form 26Q).</td><td>Reports, TDS &amp; TCS</td></tr>
+  <tr><td>🧮 <b>Advance tax: 75% of this year's income tax is due by 15 Dec</b></td><td>A week before 15 June, 15 September, 15 December and 15 March, only while the Income tax screen is on. It applies when your tax for the year is more than ₹10,000.</td><td>Income tax</td></tr>
+  <tr><td>📅 <b>A new financial year has started</b></td><td>The first two weeks of April: invoice numbers restart, so check your prefixes, close last year's books and make a year-end backup. Three buttons: ${ui('Invoice numbers')}, ${ui('Close the books')} and ${ui('Backups')}.</td><td>Settings</td></tr>
+  <tr><td>📋 <b>N GST filings due in next 10 days</b></td><td>GSTR-1, GSTR-3B, TCS return and ITR dates coming up (Form 26Q and advance tax have their own lines above), with how many days are left ("today" or "4d"). A month's GSTR-1 or GSTR-3B marked <b>Filed</b> on GST Returns (month view) is left out.</td><td>GST Returns (see <a href="gst-returns.html#filing-guide">the filing guide</a>)</td></tr>
+  <tr><td>💾 <b>Your last backup was N days ago</b></td><td>No backup copy made off this computer for 7 days. The app already saves your books on this computer every day; this is about a copy you keep elsewhere, on a USB stick or Google Drive. It counts a backup ZIP (${ui('Back up now')} here, or ${ui('Create Backup')} in <a href="backup.html#backup-zip">Settings → Data &amp; Backups</a>) and an <a href="backup.html#export-import">Export</a>. Never made one? It says <b>No backup copy off this computer yet</b>, a week after you start. ${ui('Back up now')} makes one ZIP file and shows a progress bar, then the file's name, size and folder with an ${ui('Open folder')} button: copy that file to your USB stick or Google Drive. You can close the window while it works. ${ui('Not now')} (or ${ui('Mark all as read')}) hides it for 7 days.</td><td>Stays in the bell</td></tr>
   <tr><td>📦 <b>N products low on stock</b></td><td>Products at or below your low-stock limit (5 unless you changed it), with how many are left. Not shown when stock alerts are off in <a href="settings.html#stock">Settings</a>.</td><td>Products (see <a href="products.html#low-stock">Low stock</a>)</td></tr>
 </table></div>
 <p>The same things show as <a href="#menu-dots">red dots</a> on the menu items, so you can see where to go without opening the bell. Invoices and recurring templates are those of the business you have open.</p>
+<p><b>Too many reminders?</b> Each kind has its own switch in <a href="settings.html#reminders">Settings → Features → Reminders</a>. A kind switched off leaves the bell and the menu's red dots.</p>
 <p>When nothing needs you, the window says <b>All clear ✨ — nothing needs your attention right now.</b></p>
 <p>${ui('Mark all as read')} clears everything shown and the count goes to zero. The app remembers exactly what you cleared, so a line comes back by itself only when something changes: a new invoice becomes overdue, a different product runs low, or the stock number changes. Clearing does not mark any invoice as paid; record the payment on the <a href="dashboard.html#payments">Dashboard</a> for that.</p>
 <div class="note tip"><strong>Something wrong?</strong>
@@ -98,7 +126,10 @@ export default [
 <h2>Quick search: Ctrl + K</h2>
 <p>Click the <b>Search…</b> box at the top of every screen (in a narrow window or on a phone, the magnifying glass at the top), or press <kbd>Ctrl</kbd> + <kbd>K</kbd> anywhere, even while typing, and start typing. You can:</p>
 <ul>
-  <li>go to any screen, or start a new invoice;</li>
+  <li>go to any screen, or start a new invoice or a new purchase bill;</li>
+  <li>${ui('Record payment (new receipt)')}: opens a <a href="receipts.html#new-receipt">new payment receipt</a> over the screen you are on, for money you received;</li>
+  <li>${ui('New client')}: the client form over the screen you are on; ${ui('New expense')}: opens Expenses with the Add Expense form open; ${ui('Cash in / out (cash book entry)')}: opens the Cash book with its new entry form outlined;</li>
+  <li>${ui('Check my books')}: opens <a href="reports.html#check-my-books">Check my books</a> in Reports;</li>
   <li>open an invoice by its number or client;</li>
   <li>find a client by name or GSTIN, or a product by name or HSN, which opens their list;</li>
   <li>jump to Settings, switch dark mode, or see what is new in an update;</li>
@@ -124,15 +155,24 @@ export default [
 
 <section id="keyboard">
 <h2>Keyboard shortcuts</h2>
-<p>The list is also in the app: click the ${ui('?')} button at the top right and pick <b>Keyboard shortcuts (Ctrl+/)</b>. The same button's <b>User guide (opens in your browser)</b> opens this guide.</p>
+<p>The list is also in the app: click the gear at the top right of any screen and pick ${ui('Keyboard shortcuts')}, or press <kbd>Ctrl</kbd> + <kbd>/</kbd>. ${ui('User guide')} in the same menu opens this guide.</p>
 <table>
   <tr><td><kbd>Ctrl</kbd> + <kbd>K</kbd></td><td>Quick search (the <b>Search…</b> box)</td></tr>
   <tr><td><kbd>Ctrl</kbd> + <kbd>N</kbd></td><td>New invoice (when you are not typing in a box)</td></tr>
+  <tr><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>N</kbd></td><td>New purchase bill (when you are not typing in a box). You can also press <kbd>Ctrl</kbd> + <kbd>K</kbd> and type <code>purchase</code>.</td></tr>
+  <tr><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd></td><td>Open <b>Products</b> (when you are not typing in a box, and the screen is switched on in <a href="settings.html#features">Settings → Features</a>)</td></tr>
+  <tr><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd></td><td>Open <b>Purchases</b> (when you are not typing in a box, and the screen is switched on in <a href="settings.html#features">Settings → Features</a>)</td></tr>
+  <tr><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd></td><td>Open <b>Cash &amp; bank</b> (when you are not typing in a box, and the screen is switched on in <a href="settings.html#features">Settings → Features</a>)</td></tr>
+  <tr><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd></td><td>Open <b>Reports</b> (when you are not typing in a box, and the screen is switched on in <a href="settings.html#features">Settings → Features</a>)</td></tr>
+  <tr><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>E</kbd></td><td>Open <b>Expenses</b> (when you are not typing in a box, and the screen is switched on in <a href="settings.html#features">Settings → Features</a>)</td></tr>
   <tr><td><kbd>Ctrl</kbd> + <kbd>S</kbd></td><td>Save the invoice (on the invoice screen)</td></tr>
   <tr><td><kbd>Ctrl</kbd> + <kbd>P</kbd></td><td>Download the PDF (on the invoice screen)</td></tr>
   <tr><td><kbd>Ctrl</kbd> + <kbd>Enter</kbd></td><td>Add an item row (on the invoice screen)</td></tr>
-  <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd></td><td>Copy the last item row (on the invoice screen)</td></tr>
+  <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd></td><td>Copy the item row the cursor is in, just below it (on the invoice screen)</td></tr>
+  <tr><td><kbd>Ctrl</kbd> + <kbd>Delete</kbd></td><td>Remove the item row the cursor is in; Undo puts it back (on the invoice screen)</td></tr>
+  <tr><td><kbd>Alt</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd></td><td>With a line's grip (⋮⋮) focused, move that line up or down (on the invoice screen)</td></tr>
   <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd></td><td>Hide or show the preview (on the invoice screen; remembered)</td></tr>
+  <tr><td><kbd>Ctrl</kbd> + <kbd>B</kbd></td><td>Collapse the menu to icons, or open it again (also the button beside the app name)</td></tr>
   <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd></td><td>Lock the app (when a PIN is set)</td></tr>
   <tr><td><kbd>Ctrl</kbd> + <kbd>/</kbd></td><td>Show or hide the <b>Keyboard Shortcuts</b> window, which lists these</td></tr>
   <tr><td><kbd>Esc</kbd></td><td>Close a dialog</td></tr>
@@ -143,8 +183,8 @@ export default [
 
 <section id="dark-mode">
 <h2>Dark mode</h2>
-<p>The moon button at the top right of every screen switches the app to dark colours, and the sun button switches back. Invoices and PDFs always print in their normal colours. The app's own colour, the text size and compact lists are in <a href="settings.html#appearance">Settings, Appearance</a>.</p>
-<figure><img src="assets/img/dashboard-dark.png" alt="The Dashboard in dark mode: dark sidebar and cards, with the sun button at the top right to switch back." loading="lazy"><figcaption>The Dashboard in dark mode. The sun button at the top right switches back.</figcaption></figure>
+<p>${ui('Dark mode')} in the <a href="#gear-menu">gear menu</a> at the top right of every screen switches the app to dark colours, and ${ui('Light mode')} in the same place switches back. The same switch, <b>Dark mode</b>, is in <a href="settings.html#appearance">Settings → Appearance</a>; changing one changes the other. Invoices and PDFs always print in their normal colours. The app's own colour, the text size, compact lists and the Accessibility switches are in <a href="settings.html#appearance">Settings, Appearance</a>.</p>
+<figure><img src="assets/img/dashboard-dark.png" alt="The Dashboard in dark mode: dark sidebar and cards." loading="lazy"><figcaption>The Dashboard in dark mode.</figcaption></figure>
 </section>
 
 <section id="install-as-app">
@@ -384,7 +424,7 @@ export default [
   <li>Make the picture smaller, ideally under 500 KB: crop it to just the logo or signature, or save it as a JPG. A free site such as tinypng.com can shrink it.</li>
   <li>Upload the smaller picture in <a href="settings.html#branding">Settings</a> and save.</li>
   <li>Try what failed again.</li>
-  <li>For a backup file over 500 MB, restore a daily backup from <b>Settings, Backup Management</b>, or the ZIP with ${ui('Choose Backup ZIP')} under <a href="backup.html#backup-zip">Backup files (ZIP)</a>.</li>
+  <li>For a backup file over 500 MB, restore a daily backup from <b>Settings, Data &amp; Backups, Backups</b>, or the ZIP with ${ui('Choose Backup ZIP')} under <a href="backup.html#backup-zip">Backup file (ZIP)</a>.</li>
 </ol>
 </section>
 
@@ -396,6 +436,16 @@ export default [
   <li>Free some space: empty the Recycle Bin (Mac: Bin), delete old downloads and videos you do not need.</li>
   <li>Backups you have already copied somewhere else can be deleted from <code>Documents\\FreeGSTBill Backups</code>.</li>
   <li>Try again.</li>
+</ol>
+</section>
+
+<section id="list-too-big">
+<h3>"Invalid string length": invoices, Cash book or Dashboard do not open</h3>
+<p>You may see: <strong>"Internal server error (RangeError: Invalid string length)"</strong> on a screen that lists invoices.</p>
+<p>Before v1.10.90 every saved invoice kept its own full copy of the business logo, signature and stamp. With a big picture and many invoices, the list became too long to send. Nothing is lost.</p>
+<ol>
+  <li>Update the app (<b>Settings, Updates, Update now</b>). From v1.10.90 each picture is kept once, and the app fixes saved invoices by itself the first time it opens. This can take a minute with big books.</li>
+  <li>If Settings does not open, <a href="#report-problem">report the problem</a> and you will get a small fix script.</li>
 </ol>
 </section>
 
@@ -463,9 +513,9 @@ export default [
 <section id="missing-on-pdf">
 <h3>Something is missing from the PDF</h3>
 <ul>
-  <li><strong>Logo, signature or stamp</strong>: check it is uploaded and saved in <a href="settings.html#branding">Settings</a>, and ticked under Customize.</li>
-  <li><strong>UPI QR code</strong>: needs a UPI ID on the account, a rupee invoice, and <b>UPI QR</b> ticked under Customize.</li>
-  <li><strong>Bank details or PAN</strong>: tick <b>Bank details</b> under Customize; the account needs a bank name.</li>
+  <li><strong>Logo, signature or stamp</strong>: check it is uploaded and saved in <a href="settings.html#branding">Settings</a>, and ticked under Customise.</li>
+  <li><strong>UPI QR code</strong>: needs a UPI ID on the account, a rupee invoice, and <b>UPI QR</b> ticked under Customise.</li>
+  <li><strong>Bank details or PAN</strong>: tick <b>Bank details</b> under Customise; the account needs a bank name.</li>
   <li><strong>Anything on a receipt printer</strong>: receipts leave some things out on purpose. See <a href="thermal-printing.html#not-on-receipts">What a receipt leaves out</a>.</li>
 </ul>
 </section>
@@ -501,7 +551,7 @@ export default [
 <p>You may see: <strong>"Set your business State in Settings — required for correct CGST/SGST vs IGST split."</strong> or <strong>"Set your GSTIN in Settings first"</strong> (E-Way Bill).</p>
 <p>The app needs your state to choose CGST + SGST or IGST, and your GSTIN for E-Way Bill files.</p>
 <ol>
-  <li>Open <a href="settings.html#company-details">Settings, Company Details</a>.</li>
+  <li>Open <a href="settings.html#company-details">Settings, Business details</a>.</li>
   <li>Fill in <b>State</b> (and <b>GSTIN</b>, which fills the state in), and save.</li>
   <li>Go back to the invoice; the tax is worked out again.</li>
 </ol>
@@ -509,7 +559,7 @@ export default [
 
 <section id="no-tax">
 <h3>No GST is charged at all</h3>
-<p><b>Charge GST on this invoice</b> (group <b>Tax</b>) is probably turned off under ${ui('Customize')}. Turning it off removes GST from the invoice, and your choice carries over to new invoices. Tick it again. Bills of supply and delivery challans never charge GST.</p>
+<p><b>Charge GST on this invoice</b> (group <b>Tax</b>) is probably turned off under ${ui('Customise')}. Turning it off removes GST from the invoice, and your choice carries over to new invoices. Tick it again. Bills of supply and delivery challans never charge GST.</p>
 </section>
 
 <section id="gstr1-blocked">
@@ -546,7 +596,7 @@ export default [
 
 <section id="gst-labels">
 <h3>It says VAT instead of GST, or the other way round</h3>
-<p>Change <a href="settings.html#region">Region</a> in Settings, and check your country in Company Details. Tax names follow the seller's country.</p>
+<p>Change <a href="settings.html#region">Region</a> in Settings, and check your country in Business details. Tax names follow the seller's country.</p>
 </section>
 
 <section id="backups">
@@ -556,12 +606,14 @@ export default [
 
 <section id="restore-failed">
 <h3>A backup or restore failed</h3>
-<p>You may see: <strong>"This file doesn't look like a Free GST Billing backup."</strong>, <strong>"Could not read the file"</strong>, <strong>"Import failed: ..."</strong>, <strong>"Restore failed: ..."</strong>, <strong>"Backup failed: ..."</strong> or <strong>"No data folder found - nothing to back up."</strong></p>
+<p>You may see: <strong>"This file doesn't look like a Free GST Billing backup."</strong>, <strong>"Could not read the file"</strong>, <strong>"Import failed: ..."</strong>, <strong>"Restore failed: ..."</strong>, <strong>"Backup failed: ..."</strong> or <strong>"No data folder found - nothing to back up."</strong>, <strong>"This ZIP has another ZIP inside it, not the books."</strong> or <strong>"This ZIP does not look like a Free GST Billing backup."</strong></p>
 <p>A restore saves what you have now first, so a failed one changes nothing.</p>
 <ol>
   <li>Read the end of the message: <a href="#cannot-connect">Failed to fetch</a>, <a href="#payload-too-large">Request body too large</a>, <a href="#disk-full">disk full</a> and <a href="#no-permission">permission</a> each have their own entry.</li>
-  <li>For <b>Import Backup</b>, choose the <code>freegstbill-backup-<i>date</i>.json</code> file saved by Export Backup. A ZIP from the launcher or ${ui('Create Backup')} is restored with ${ui('Choose Backup ZIP')} under <a href="backup.html#backup-zip">Backup files (ZIP)</a> instead.</li>
-  <li>Try another day from <b>Settings, Backup Management</b>.</li>
+  <li>For <b>Import Backup</b>, choose the <code>freegstbill-backup-<i>date</i>.json</code> file saved by Export Backup. A ZIP from the launcher or ${ui('Create Backup')} is restored with ${ui('Choose Backup ZIP')} under <a href="backup.html#backup-zip">Backup file (ZIP)</a> instead.</li>
+  <li><b>Backup from Google Drive?</b> Download the backup file itself, not the folder: Drive puts a folder download into a new ZIP. If you already have that ZIP, unzip it and choose the <code>backup-<i>date</i>.zip</code> inside it.</li>
+  <li><b>The button stays on "Restoring…"?</b> The window to choose the ZIP is open behind the app. Find <b>Select a Free GST Billing backup ZIP</b> on the taskbar.</li>
+  <li>Try another day from <b>Settings, Data &amp; Backups, Backups</b>.</li>
 </ol>
 <p>See <a href="backup.html">Backups and updates</a>.</p>
 </section>
@@ -595,12 +647,12 @@ export default [
 <p>One saved file was damaged, by a power cut, a disk error or editing it by hand. The app skips it so everything else still opens.</p>
 <ol>
   <li>Note the file name in the line (for example <code>bills/INV_0007.json</code>).</li>
-  <li>Open the data folder: ${ui('Open Data Folder')} under <a href="backup.html#backup-zip">Settings → Data &amp; Backups → Backup files (ZIP)</a>.</li>
+  <li>Open the data folder: ${ui('Open Data Folder')} under <a href="backup.html#backup-zip">Settings → Data &amp; Backups → Backup file (ZIP)</a>.</li>
   <li>Open <code>backups</code>, then the newest date folder, then the same subfolder (<code>bills</code>). Copy that file.</li>
   <li>Paste it into the same subfolder of the data folder, replacing the damaged one, and reload the page.</li>
   <li>No good copy there? Look in the ZIPs in <code>Documents\\FreeGSTBill Backups</code>, or move the damaged file to your Desktop (everything else keeps working) and <a href="#report-problem">send it to us</a>.</li>
 </ol>
-<p>Restoring a whole day from <b>Settings, Backup Management</b> also works, but it puts all your data back to that day. See <a href="backup.html#automatic-backups">Automatic daily backups</a>.</p>
+<p>Restoring a whole day from <b>Settings, Data &amp; Backups, Backups</b> also works, but it puts all your data back to that day. See <a href="backup.html#automatic-backups">Automatic daily backups</a>.</p>
 </section>
 
 <section id="mac">
@@ -675,7 +727,7 @@ export default [
   <li>Add what you did just before it happened, check the text, and submit. This needs a free GitHub account.</li>
 </ol>
 <p>Reporting without the Problem log: the form asks for the version (bottom of the Dashboard, or <b>Settings, App Updates</b>), your computer, what you did and what you saw, and a screenshot (hide your GSTIN and bank details). If the app does not start, add what <code>node -v</code> and <code>npm -v</code> show in Command Prompt; see <a href="terminal.html#windows">Using the Terminal</a>.</p>
-<p>Problems are fixed in the <a href="support.html#weekly">Saturday update</a>, and anything urgent, such as the app not opening, straight away. For a new feature use <a href="${SITE.repo}/issues/new?template=feature_request.yml">Ask for a feature</a>.</p>
+<p>Problems are fixed in the <a href="support.html#weekly">weekly update</a>, and anything urgent, such as the app not opening, straight away. For a new feature use <a href="${SITE.repo}/issues/new?template=feature_request.yml">Ask for a feature</a>.</p>
 </section>
 
 <section id="copy-details">
@@ -755,7 +807,7 @@ export default [
 
 <section id="stock-limits">
 <h2>Stock</h2>
-<p>Stock is one count per product, in its own unit (a <a href="products.html#alternate-units">second unit</a> such as a box is counted in it). There are no batches, expiry dates or warehouses; serial numbers are written on purchase bill lines and can be looked up in <a href="reports.html#product-filters">Product Performance</a>, but stock is not counted per serial. Stock is valued at purchase price in <a href="reports.html#stock">Reports, Stock</a>.</p>
+<p>Stock is one count per product, in its own unit (a <a href="products.html#alternate-units">second unit</a> such as a box is counted in it). There are no warehouses. Batches with expiry dates can be kept for chosen products (<a href="products.html#batches">Batch numbers and expiry dates</a>), counted from the bills, with no free goods schemes; serial numbers are written on purchase bill lines and can be looked up in <a href="reports.html#product-filters">Product Performance</a>, but stock is not counted per serial. Stock is valued at purchase price in <a href="reports.html#stock">Reports, Stock</a>.</p>
 </section>
 `,
 },

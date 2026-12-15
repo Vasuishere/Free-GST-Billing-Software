@@ -44,7 +44,7 @@ export default [
   <tr><td>Month and year (Monthly)</td><td>January to December, and a year from this year back five years.</td></tr>
   <tr><td>Quarter and year (Quarterly)</td><td>Q1 (Apr–Jun), Q2 (Jul–Sep), Q3 (Oct–Dec) or Q4 (Jan–Mar). The year is the calendar year of those months, so the Jan–Mar 2027 quarter is <b>Q4</b> with <b>2027</b>, and Apr–Jun 2026 is <b>Q1</b> with <b>2026</b>.</td></tr>
   <tr><td>Financial year (Full Year)</td><td>A financial year, such as FY 2026-27 (April to March). Useful for checking a whole year, or for your CA.</td></tr>
-  <tr><td>${ui('GST Portal')}</td><td>The small icon at the top right (an arrow out of a box). Opens gst.gov.in in your browser.</td></tr>
+  <tr><td>${ui('GST Portal')}</td><td>In the <a href="shortcuts.html#gear-menu">gear menu</a> at the top right. Opens gst.gov.in in your browser.</td></tr>
 </table></div>
 <p>An invoice, purchase or expense belongs to the period of its <b>date</b>. Everything shown is for the business selected at the top of the sidebar only: each GSTIN files its own returns.</p>
 <p>The files the app makes carry the <b>return period</b> the portal expects: the month for a monthly return, the <em>last month of the quarter</em> for a quarterly one (Q1 2026 is 062026), and March of the closing year for a full year.</p>
@@ -99,12 +99,13 @@ export default [
 <section id="warnings">
 <h3>The red and amber warning boxes</h3>
 <p>The app checks the period's invoices and shows problems before you file. The <b>red box</b> is for problems that make the return wrong or that the portal rejects. The <b>amber box</b> is for things worth fixing. Each box shows the first three messages; fix them and the next ones appear (the amber box also says "+N more").</p>
+<p>${ui('See all (N)')} at the end of a box opens a window listing every one of its messages, each with the invoice number and an ${ui('Open')} button that opens that invoice to fix it. When an item has no HSN/SAC code, ${ui('Fix HSN in Products')} at the top opens Products in <a href="products.html#bulk-edit">Bulk edit</a>, to type the missing codes on the products so future invoices have them (the invoice itself still needs the code on its line: use Open). Esc, the ${ui('✕')} or a click outside closes the window.</p>
 <div class="table-wrap"><table>
   <tr><th>Message</th><th>What to do</th></tr>
   <tr><td>"<b>N export invoice(s) (…) are in Table 6A of the GSTR-1 file.</b> For goods, add the shipping bill number, date and port code on the portal after uploading"</td><td>Nothing is wrong with the invoices. After uploading the file, open Table 6A on the portal and add each export of goods' shipping bill number, date and port code (services need none). See <a href="#exports">Exports</a>.</td></tr>
   <tr><td>"Invoice X: <b>Invalid client GSTIN format</b> — …"</td><td>The client's GSTIN is mistyped. Correct it on the <a href="clients.html#client-form">client</a> and on the invoice, then save the invoice again.</td></tr>
   <tr><td>"Invoice X: <b>inter-state sale</b> to … <b>without the buyer's state as Place of Supply</b>"</td><td>A B2C sale charged IGST, but its place of supply is missing or is your own state. The portal refuses that. Open the invoice, set <a href="invoices.html#details">Place of Supply</a> to the buyer's state, and save.</td></tr>
-  <tr><td>"<b>Your business GSTIN is not set.</b> Go to Settings → Company Details to add it."</td><td>Add it in <a href="settings.html#company-details">Settings, Company Details</a>. The files need it.</td></tr>
+  <tr><td>"<b>Your business GSTIN is not set.</b> Go to Settings → Business details to add it."</td><td>Add it in <a href="settings.html#company-details">Settings, Business details</a>. The files need it.</td></tr>
   <tr><td>Amber: "Invoice X: Item "…" <b>has no HSN/SAC code</b>"</td><td>Add the code to the item on the invoice (and on the <a href="products.html#add-product">product</a>, so future bills have it). Without it the item is left out of the HSN table in the JSON.</td></tr>
   <tr><td>Amber: "Invoice X: Client … <b>has GSTIN but no State</b>"</td><td>Set the client's state, or the invoice's Place of Supply. Otherwise the place of supply may come out wrong.</td></tr>
 </table></div>
@@ -223,7 +224,7 @@ export default [
 <p>Do you sell through Flipkart, Amazon, Meesho or another marketplace that takes TCS from your payouts? Then GSTR-1 Table 14(a) needs the total of those sales, one row per operator GSTIN.</p>
 <ul>
   <li><b>On the invoice</b>: open <b>More invoice details</b> and fill <b>E-commerce operator GSTIN</b>. Fill it on credit notes for returns too. Leave it blank for your own sales. It is not printed on the invoice.</li>
-  <li><b>Flipkart import</b>: type Flipkart's GSTIN once in ${ui('Settings')} → ${ui('Company')} → <b>GSTR filing details</b> → <b>Flipkart's GSTIN</b>. Every invoice from a Flipkart orders report then gets it by itself. A credit note made by scanning a return label copies it from the invoice.</li>
+  <li><b>Flipkart import</b>: type Flipkart's GSTIN once in ${ui('Settings')} → ${ui('Business')} → <b>GSTR filing details</b> → <b>Flipkart's GSTIN</b>. Every invoice from a Flipkart orders report then gets it by itself. A credit note made by scanning a return label copies it from the invoice.</li>
   <li><b>Where Flipkart's GSTIN comes from</b>: Flipkart has a separate GSTIN in each state. Use the one for your state, as shown in your Flipkart seller panel or on Flipkart's TCS certificate. You can also check it in GSTR-2B / the TCS credit received on the portal.</li>
 </ul>
 <p>The GSTR-1 tab shows a <b>Table 14</b> card when an invoice in the period names an operator: net taxable value (invoices less credit notes), IGST, CGST, SGST and cess per operator GSTIN. The JSON file carries the same rows. These sales also stay in B2B (Table 4A) and B2C (Table 7) as before: Table 14 is an extra summary, not a move.</p>
@@ -263,6 +264,7 @@ export default [
   <tr><td>${ui('HSN')}</td><td>Two files, <code>GSTR1_HSN_B2B.csv</code> and <code>GSTR1_HSN_B2C.csv</code>, one for each part of Table 12 (a part with no rows is not downloaded), in the column order of the portal's Table 12 template, with the unit code (UQC). For a period before May 2025, one file, <code>GSTR1_HSN_Summary.csv</code>.</td></tr>
   <tr><td>${ui('CDNR')}</td><td><code>GSTR1_CDNR.csv</code> for credit notes to registered clients, <code>GSTR1_CDNUR.csv</code> for unregistered</td></tr>
   <tr><td>${ui('Docs')}</td><td><code>GSTR1_Doc_Summary.csv</code>: the Table 13 rows</td></tr>
+  <tr><td>${ui('All tables in one Excel')}</td><td><code>GSTR1_<i>GSTIN</i>_<i>MMYYYY</i>.xlsx</code>: one Excel file with a sheet for each table that has rows (B2B, B2CL, B2CS, HSN, CDNR, CDNUR, EXP, DOCS), the same rows as the CSV files, after a Summary sheet with the GSTIN, the period and the rows and totals of each table. Handy to send to your CA.</td></tr>
   <tr><td>${ui('Mark Filed')}</td><td>Marks GSTR-1 filed for this period. The button goes away once it is marked; use the <a href="#filed-status">R1 pill</a> to undo.</td></tr>
 </table></div>
 <p>The CSV files are for checking and for your CA. The JSON is what the portal takes. If there is nothing of that kind in the period you see a message such as "No B2B data to export" or "No Credit Notes", and no file is saved.</p>
@@ -276,7 +278,7 @@ export default [
 <ul>
   <li>An invoice or credit note number longer than 16 characters, or with anything other than letters, digits, <code>-</code> or <code>/</code>. The message names the first three.</li>
   <li>An item with a GST rate the portal does not accept. The portal takes 0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28 and 40%.</li>
-  <li>Your own GSTIN is not set in <a href="settings.html#company-details">Settings, Company</a>.</li>
+  <li>Your own GSTIN is not set in <a href="settings.html#company-details">Settings, Business</a>.</li>
   <li><b>Full year</b> is chosen as the period. A GSTR-1 file is for one month, or one quarter if you file quarterly.</li>
   <li>An invoice to a registered buyer, or an inter-state sale, with no place of supply (no client state and no Place of Supply on the invoice).</li>
 </ul>
@@ -284,9 +286,13 @@ export default [
 <ul>
   <li>Items with no HSN code. They are left out of the HSN table.</li>
   <li>HSN codes shorter than 4 digits, or 6 if you ticked turnover above ₹5 crore in <a href="settings.html#gstr-details">Settings</a>.</li>
+  <li>HSN codes that are not 4, 6 or 8 digits (for example 5 digits, or letters). No such code is in the portal's HSN list, so the portal refuses that row. Spaces and dots in a code are taken out for you (<code>4802 90</code> is sent as <code>480290</code>).</li>
+  <li>An invoice or credit note worth less than its taxable value plus GST. The portal refuses it ("the sum of taxable value and tax amount cannot be greater than the total invoice value"). This happens with a whole-bill discount taken <b>after GST</b>: open the invoice, set the discount to <b>Before GST (trade discount)</b> and save.</li>
   <li>Custom units, which are sent as OTH (others).</li>
+  <li>An invoice dated 1 February 2026 or later with cess on a line: "Compensation cess is nil on all goods from 1 Feb 2026 (Notification 03/2025)." The GSTR-1 tab lists each such invoice in its checks too.</li>
 </ul>
-<p><strong>What the JSON holds:</strong> B2B invoices, B2C totals, B2C Large invoices, exports (Table 6A, WPAY or WOPAY), nil-rated, exempt and non-GST sales (Table 8), deemed exports, credit notes to registered clients, credit notes to buyers without a GSTIN (a large inter-state one in Table 9B, and credit notes on exports; the rest reduce the B2C totals), the HSN summary and the document summary. It is laid out the way the portal takes it today: from the May 2025 return, the HSN summary (Table 12) comes in two lists, <b>B2B</b> (buyers with a GSTIN, SEZ units too) and <b>B2C</b> (buyers without a GSTIN, and exports), each description at most 30 characters, and services with unit <b>NA</b> and quantity 0. Empty tables and blank values are left out, because the portal rejects them.</p>
+<p><strong>What the JSON holds:</strong> B2B invoices, B2C totals, B2C Large invoices, exports (Table 6A, WPAY or WOPAY), nil-rated, exempt and non-GST sales (Table 8), deemed exports, credit notes to registered clients, credit notes to buyers without a GSTIN (a large inter-state one in Table 9B, and credit notes on exports; the rest reduce the B2C totals), the HSN summary and the document summary. It is laid out the way the portal takes it today: from the May 2025 return, the HSN summary (Table 12) comes in two lists, <b>B2B</b> (buyers with a GSTIN, SEZ units too) and <b>B2C</b> (buyers without a GSTIN, and exports), each description at most 30 characters, and services with unit <b>NA</b> and quantity 0. Empty tables and blank values are left out, because the portal rejects them, and so is an HSN row that adds up to nothing (sold and fully returned in the month).</p>
+<p><strong>Invoice value in the file.</strong> The portal checks that taxable value plus tax is never more than the invoice value. So the file sends each invoice and note at its value before round-off (a total rounded down is less than what it was rounded from), and a reverse-charge invoice or note with the tax the buyer pays. When the tax is an odd number of paise, CGST takes the half paisa up and SGST (or UTGST) down, so the two add up to the tax exactly, as on invoices made from version 1.10.88.</p>
 <p><strong>What you add on the portal by hand:</strong> the shipping bill number, date and port code of an export of goods (after uploading, in Table 6A), debit notes, advances received (Table 11) and amendments to earlier periods (Table 9A). Items at 0% are sent at a 0% rate in B2B and B2C.</p>
 <div class="note tip"><strong>Something wrong?</strong>
 <p>Blocked? Open each invoice the message names, correct the number or the rate, save, and export again. See <a href="troubleshooting.html#gstr1-blocked">"GSTR-1 export blocked"</a>. "No invoices to export" means the period has no tax invoices or credit notes: check the <a href="#period">period</a>.</p></div>
@@ -316,11 +322,16 @@ export default [
   <tr><td><a href="#table-6-payment">Table 6 — Tax Payment Summary</a></td><td>Tax, credit used, <b>Net Tax Payable</b>, and credit carried forward</td></tr>
   <tr><td><a href="#net-payable">Net GST Payable</a></td><td>The one figure to pay</td></tr>
 </table></div>
-<p>The portal now fills most of GSTR-3B from your GSTR-1. Use the app's figures to check what it shows before you pay and file.</p>
+<p>The portal now fills Table 3 of GSTR-3B from your GSTR-1: see <a href="#gstr-3b-locked">Table 3 is filled by the portal</a>.</p>
 <div class="note warn"><strong>Check the credit against GSTR-2B</strong>
 <p>The credit here is everything you entered. Usually only what appears in your GSTR-2B can be claimed. Use the <a href="#gstr-2b">GSTR-2B Reconciliation</a> tab to check.</p></div>
 <figure><img src="assets/img/app-gstr3b.png" alt="The GSTR-3B tab." loading="lazy"><figcaption>The GSTR-3B tab.</figcaption></figure>
 <p id="zero-rated">Table <b>3.1(b) Zero-rated supplies</b> holds exports and supplies to SEZ units or developers, with or without IGST, in rupees. Supplies to an SEZ used to be counted in 3.1(a) with the other B2B sales; CBIC Circular 147/03/2021-GST (paragraph 3) treats that as a mistake that blocks the IGST refund, so they are now in 3.1(b). The IGST on them still counts in the tax you pay. Their credit notes reduce 3.1(b).</p>
+</section>
+
+<section id="gstr-3b-locked">
+<h3>Table 3 is filled by the portal</h3>
+<p>Since the July 2025 return the portal fills <b>Table 3</b> of GSTR-3B from your GSTR-1 and locks it, so it cannot be typed over; <b>Table 3.2</b> (inter-state sales to unregistered buyers) is locked too since the November 2025 return. A blue note at the top of the tab says so. The app still shows its own Table 3 figures and still puts them in the ${ui('3B JSON')}: use them to check what the portal shows. If they differ, correct the GSTR-1 (or the next one), not GSTR-3B.</p>
 </section>
 
 <section id="table-3-1">
@@ -421,7 +432,7 @@ export default [
 <p>The <b>TDS / TCS Report</b> tab adds up the period's tax invoices and credit notes that have <a href="invoices.html#tds-tcs">TDS or TCS</a> on them. These are income-tax amounts, not GST. It has two cards.</p>
 <p>The CSV files list every invoice with quarter, section, rate, client, GSTIN, PAN, taxable value and amount. They are for your CA to prepare Form 26Q and Form 27EQ from (filed through tin-nsdl.com); they are not the forms themselves.</p>
 <div class="note tip"><strong>Something wrong?</strong>
-<p>A card says "No invoices with TDS in this period": no invoice in the period has TDS turned on. Turn it on in the invoice under ${ui('Customize')}, then TDS, and save. Check the <a href="#period">period</a> too: for a quarterly figure pick <b>Quarterly</b>.</p></div>
+<p>A card says "No invoices with TDS in this period": no invoice in the period has TDS turned on. Turn it on in the invoice under ${ui('Customise')}, then TDS, and save. Check the <a href="#period">period</a> too: for a quarterly figure pick <b>Quarterly</b>.</p></div>
 </section>
 
 <section id="tds-receivable">
@@ -520,18 +531,27 @@ export default [
   <li><strong>Bring the IRN back</strong>On the Dashboard, click ${ui('Import IRN')} and choose that JSON file. Each IRN is saved on the invoice with the same number, date and GSTIN. Or open one invoice, click ${ui('E-invoice')}, paste the four values and click ${ui('Save IRN')}.</li>
 </ol>
 <p>From then on every design, A4 to thermal, prints <b>IRN</b>, <b>Ack No</b>, <b>Ack Date</b> and the QR code at the top of the invoice. The Dashboard marks such invoices <b>IRN</b>. Importing the IRN changes nothing else on the invoice.</p>
-<p><strong>What goes in the file:</strong> tax invoices and credit notes to clients with a GSTIN, SEZ units and clients abroad (exports), in rupees. A credit note names its original invoice when that number is in the app. The amounts are the ones printed on the invoice, to the paisa. TCS goes in as other charges; a discount on the whole bill goes in as the invoice discount.</p>
+<p><strong>What goes in the file:</strong> tax invoices and credit notes to clients with a GSTIN, SEZ units and clients abroad (exports), in rupees. A client ticked <b>Deemed export</b> goes in as DEXP. A credit note names its original invoice when that number is in the app. The amounts are the ones printed on the invoice, to the paisa. TCS goes in as other charges; a discount on the whole bill goes in as the invoice discount.</p>
 <p><strong>What is checked first.</strong> Invoices with a problem are left out of the file and listed with what to fix:</p>
 <ul>
   <li>a client with no GSTIN (a sale to a consumer needs no e-invoice), or a GSTIN that looks mistyped;</li>
-  <li>a missing PIN code, city, address or state, yours or the client's (yours are in <a href="settings.html#company-details">Settings, Company Details</a>);</li>
+  <li>a missing PIN code, city, address or state, yours or the client's (yours are in <a href="settings.html#company-details">Settings, Business details</a>);</li>
   <li>an item with no HSN/SAC code, or one that is not 4, 6 or 8 digits; an item name shorter than 3 letters; a GST rate the portal does not accept;</li>
   <li>an invoice number longer than 16 characters, with anything other than letters, digits, <code>/</code> and <code>-</code>, or starting with 0, <code>/</code> or <code>-</code>;</li>
   <li>a date in the future, a cancelled invoice, an invoice in another currency, an invoice that charges no GST, or one that already has an IRN.</li>
 </ul>
 <div class="note warn"><strong>Changing an invoice after its IRN</strong>
 <p>The portal does not take changes to a registered invoice. Cancel it on the portal within 24 hours and make a new one, or issue a credit note. The app warns you when you open an invoice that has an IRN.</p></div>
-<p>Businesses with turnover of ₹10 crore or more must report an invoice within 30 days of its date, or the portal refuses it.</p>
+<p>Some things are only worth checking and do not stop the file: see <a href="#e-invoice-checks">E-invoice: worth checking</a>.</p>
+</section>
+
+<section id="e-invoice-checks">
+<h3>E-invoice: worth checking</h3>
+<p>These do not stop the file. The E-invoice window lists them under <b>Check these</b>, and the Dashboard lists them after the download.</p>
+<ul>
+  <li><b>An old invoice</b>, when <a href="settings.html#gstr-details">Turnover last year ₹10 crore or more</a> is ticked in Settings: an invoice dated more than 30 days ago. "The IRP refuses invoices older than 30 days for businesses with turnover of Rs 10 crore or more." (From 1 April 2025.)</li>
+  <li><b>A PIN code that does not fit the state</b>, yours or the client's, by the portal's own PIN code list: for example "Client: PIN code 110001 is in Delhi, but the state is Punjab." The portal refuses such an invoice, so correct the PIN code or the state.</li>
+</ul>
 </section>
 
 <section id="e-invoice-dialog">
@@ -543,6 +563,7 @@ export default [
   <tr><td>"Save the invoice first, so its number is final."</td><td>The invoice is new or unsaved. Save it, then open this window again. The download and ${ui('Save IRN')} stay greyed out until then.</td></tr>
   <tr><td>"<b>Fix these first:</b>" and a list</td><td>Problems the portal would reject, such as a missing PIN code or HSN code. Fix each one on the invoice or in Settings, save, and reopen. ${ui('Download e-invoice JSON')} is greyed out until the list is empty.</td></tr>
   <tr><td>"This invoice has its IRN…"</td><td>The IRN is saved and prints on the invoice.</td></tr>
+  <tr><td>"<b>Check these:</b>" and a list (yellow)</td><td>Things the portal may refuse, such as a PIN code that does not fit the state, or an invoice older than 30 days for a ₹10 crore business (see <a href="#e-invoice-checks">Worth checking</a>). The download still works.</td></tr>
 </table></div>
 <div class="table-wrap"><table>
   <tr><th>Field or button</th><th>What to know</th></tr>
@@ -566,6 +587,7 @@ export default [
   <tr><th>Title</th><th>Meaning</th></tr>
   <tr><td>"N invoices were left out"</td><td>The file was made, but without these. Fix each one, then export them again.</td></tr>
   <tr><td>"Nothing was exported"</td><td>None of the ticked invoices could go in the file. The reasons are listed.</td></tr>
+  <tr><td>"Check these before you upload"</td><td>All ticked invoices are in the file, but some have something the portal may refuse (<a href="#e-invoice-checks">Worth checking</a>)</td></tr>
   <tr><td>"IRN saved on N invoices; M not saved"</td><td>Some IRNs from the portal's file were saved, the rest were not</td></tr>
   <tr><td>"No IRN was saved"</td><td>None of the IRNs in the file matched an invoice</td></tr>
 </table></div>

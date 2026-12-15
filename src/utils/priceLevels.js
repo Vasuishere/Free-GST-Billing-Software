@@ -65,3 +65,53 @@ export const levelPricesFromRecord = (record, levels, toNum) => {
   }
   return { prices: out };
 };
+
+// ---- v1.10.87 (#219) - a product's default discount ----
+// Saved on the product as defaultDiscount (a number above 0) and
+// defaultDiscountType ('percent' or 'fixed'); no discount: neither field.
+// The CSV and Bulk edit write it as one cell: "10%" or "50" (an amount).
+export const productDiscountFields = (value, type) => {
+  const n = positive(value);
+  if (n === null) return { defaultDiscount: undefined, defaultDiscountType: undefined };
+  return { defaultDiscount: n, defaultDiscountType: type === 'percent' ? 'percent' : 'fixed' };
+};
+
+// The problem with a typed default discount, or ''.
+export const productDiscountProblem = (value, type) => {
+  if (String(value ?? '').trim() === '') return '';
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return 'Default discount must be a number';
+  if (type === 'percent' && n > 100) return 'Default discount must be 0 to 100 %';
+  return '';
+};
+
+export const discountCell = (product) => {
+  const n = positive(product?.defaultDiscount);
+  if (n === null) return '';
+  return product.defaultDiscountType === 'percent' ? `${n}%` : n;
+};
+
+// One cell -> { defaultDiscount, defaultDiscountType } (both undefined when
+// blank or 0), or { error }.
+export const parseDiscountCell = (cell) => {
+  const s = String(cell ?? '').replace(/[₹,\s]/g, '').replace(/^Rs\.?/i, '');
+  const percent = s.endsWith('%');
+  const value = percent ? s.slice(0, -1) : s;
+  const problem = productDiscountProblem(value, percent ? 'percent' : 'fixed');
+  return problem ? { error: problem } : productDiscountFields(value, percent ? 'percent' : 'fixed');
+};
+
+// What a product picked on an invoice line adds to it: its default discount,
+// only while the line has no discount typed yet. {} otherwise.
+// v1.10.87 (review) - a discount the line got from a product is marked
+// (discountFromProduct = that product's id): picking ANOTHER product replaces
+// it with that product's default, or clears it when it has none. A discount
+// typed by hand (no mark) is never touched.
+export const lineDiscountFromProduct = (line, product) => {
+  const auto = line?.discountFromProduct;
+  const typed = Number(line?.discount) > 0 && !auto;
+  if (typed) return {};
+  const { defaultDiscount, defaultDiscountType } = productDiscountFields(product?.defaultDiscount, product?.defaultDiscountType);
+  if (defaultDiscount) return { discount: defaultDiscount, discountType: defaultDiscountType, discountFromProduct: product?.id || true };
+  return auto ? { discount: 0, discountFromProduct: undefined } : {};
+};

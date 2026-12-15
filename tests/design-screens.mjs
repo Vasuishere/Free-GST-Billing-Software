@@ -66,8 +66,8 @@ export const SCREENS = [
   {
     name: 'new-invoice-customize',
     go: async (page) => {
-      // v1.10.86 - Customize is in the Document type card (it was in the toolbar).
-      await page.locator('[data-inv-card="type"] button', { hasText: /Customize/ }).first().click();
+      // v1.10.89 - Customise is in the bar at the top, the only one.
+      await page.locator('.generator-toolbar button', { hasText: /Customi[sz]e/ }).first().click();
       await sleep(500);
     },
   },
@@ -85,8 +85,11 @@ export const SCREENS = [
   { name: 'purchase-form', go: (page) => clickText(page, 'button', /^\s*Add Purchase( Bill)?\s*$/) },
   view('expenses', 'Expenses'),
   view('receipts', 'Receipts'),
-  view('cashbook', 'Cash book'),
+  view('cashbook', 'Cash & bank'),
   view('reports', 'Reports'),
+  // v1.10.87 - the tabs with tables of names (a long name broke them).
+  { name: 'reports-clients', go: (page) => clickText(page, 'button.btn', /Client Analytics/) },
+  { name: 'reports-products', go: (page) => clickText(page, 'button.btn', /Product Performance/) },
   view('gst-gstr1', 'GST Returns'),
   { name: 'gst-gstr3b', go: (page) => clickText(page, 'button.btn', /^\s*GSTR-3B\s*$/) },
   { name: 'gst-gstr2b', go: (page) => clickText(page, 'button.btn', /GSTR-2B Reconciliation/) },
@@ -95,7 +98,8 @@ export const SCREENS = [
   view('income-tax', 'Income Tax'),
   view('recurring', 'Recurring'),
   view('settings-company', 'Settings'),
-  ...['print', 'features', 'privacy', 'data', 'updates'].map((t) => ({
+  // v1.10.88 - and the new Invoices tab.
+  ...['invoices', 'print', 'features', 'privacy', 'data', 'updates'].map((t) => ({
     name: `settings-${t}`,
     go: async (page) => { await page.locator(`a[href="#tab-${t}"]`).first().click(); await sleep(500); },
   })),
@@ -106,6 +110,9 @@ export const SCREENS = [
     widths: [1366], // phones have no pair-a-phone button (index.css, max-width 480px)
     go: async (page) => {
       await openView(page, 'Dashboard');
+      // v1.10.88 - the button is in the gear menu now.
+      await page.getByRole('button', { name: 'More options' }).click();
+      await sleep(300);
       await page.locator('.topbar-phone:visible').first().click();
       await sleep(800);
     },

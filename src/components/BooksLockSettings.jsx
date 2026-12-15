@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Lock, LockOpen, History } from 'lucide-react';
 import HelpButton from './HelpButton';
 import { toast } from './Toast';
+import { record as recordHappyMoment } from '../utils/happyMoments';
 import { confirmAction, promptAction } from './ConfirmModal';
 import { getPeriodLock, setPeriodLock, getEditHistory, getLockStatus } from '../store';
 import { formatCurrency } from '../utils';
@@ -12,7 +13,7 @@ import { formatCurrency } from '../utils';
 // save and delete, kept in data/edit-history).
 const KIND_NAMES = {
   bills: 'Invoice', purchases: 'Purchase bill', expenses: 'Expense', receipts: 'Receipt',
-  'debit-notes': 'Debit note', 'cash-book': 'Cash book entry', 'stock-adjustments': 'Stock adjustment', books: 'Books',
+  'debit-notes': 'Debit note', 'cash-book': 'Cash book entry', transfers: 'Cash & bank entry', 'stock-adjustments': 'Stock adjustment', books: 'Books',
 };
 const ACTION_NAMES = { added: 'Added', changed: 'Changed', deleted: 'Deleted', restored: 'Restored from Trash', closed: 'Closed up to', opened: 'Opened',
   'backup-restored': 'Daily backup restored', imported: 'Backup imported (added)', 'imported-replace': 'Backup imported (replaced)' };
@@ -56,6 +57,7 @@ export default function BooksLockSettings() {
       const r = await setPeriodLock(typed, pin);
       setUpTo(r.upTo);
       toast(`The books are closed up to ${r.upTo}.`, 'success');
+      recordHappyMoment('booksClosed'); // v1.10.88 - a one-time thank-you on the Dashboard
       if (history) loadHistory();
     } catch (e) { toast(pinTrouble(e) || 'Could not close the books.', 'error'); }
   };
@@ -75,18 +77,19 @@ export default function BooksLockSettings() {
   const shown = (history || []).filter((h) => !kind || h.kind === kind);
   return (
     <>
-      <h3 className="section-title">Close the books <HelpButton title="Close the books" doc="backup#close-books" size={16} style={{ marginLeft: 6 }} /></h3>
+      <h3 className="section-title" style={{ marginBottom: '0.25rem' }}>Close the books <HelpButton title="Close the books" doc="backup#close-books" size={16} style={{ marginLeft: 6 }} /></h3>
+      <p className="save-note">Nothing to save: each button works when you click it.</p>
       <p className="page-subtitle mb-4">
         After you file a month&apos;s GST returns, close the books up to its last day so nothing in it changes by mistake.
       </p>
       <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
         <label htmlFor="books-upto" className="form-label" style={{ margin: 0 }}>Closed up to</label>
         <input id="books-upto" type="date" className="form-input" style={{ width: 'auto' }} value={typed} onChange={(e) => setTyped(e.target.value)} />
-        <button type="button" className="btn btn-primary" onClick={close} disabled={!typed || typed === upTo}>
+        <button title={!typed ? 'Pick a date first' : typed === upTo ? 'The books are already closed up to this date' : 'Lock all entries up to this date'} type="button" className="btn btn-primary" onClick={close} disabled={!typed || typed === upTo}>
           <Lock size={15} /> {upTo ? 'Change the date' : 'Close the books'}
         </button>
         {upTo && (
-          <button type="button" className="btn btn-secondary" onClick={open}>
+          <button title="Allow changes to every date again" type="button" className="btn btn-secondary" onClick={open}>
             <LockOpen size={15} /> Open the books
           </button>
         )}
@@ -99,7 +102,7 @@ export default function BooksLockSettings() {
         <History size={16} /> Edit history <HelpButton title="Edit history" doc="backup#edit-history" size={14} />
       </h4>
       {!history ? (
-        <button type="button" className="btn btn-secondary" onClick={loadHistory}>Show the edit history</button>
+        <button title="Show who changed or deleted entries and when" type="button" className="btn btn-secondary" onClick={loadHistory}>Show the edit history</button>
       ) : (
         <>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap' }}>

@@ -8,8 +8,9 @@
 //   - TDS you deducted from suppliers on purchase bills (purchase.tdsAmount):
 //     what you deposit and report in your own TDS return (Form 26Q).
 
-import { countsAsSales, sectionShort } from '../utils.js';
+import { countsAsSales, sectionShort, SALES_INVOICE_TYPES } from '../utils.js';
 import { billInInr } from './fx.js';
+import { validPan, tcsNoPanApplies } from './tdsRules.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -44,7 +45,7 @@ export const panFromGstin = (gstin) => {
 // '194C-co', '194J-tech', '194I-pm' are rate variants of one section.
 // v1.10.85 (#180) - 393(1) Sl. 6(i) for the 2025 Act's sections (sectionShort).
 const sectionLabel = (code) => (code === 'custom' ? 'Custom' : sectionShort(code));
-const taxableOf = (bill) => {
+export const taxableOf = (bill) => {
   const t = bill?.data?.totals || {};
   return r2(t.taxableAmount ?? ((t.subtotal || 0) - (t.totalDiscount || 0)));
 };
@@ -61,6 +62,7 @@ export const salesTaxRows = (bills, kind = 'tds', range = {}) => (bills || [])
     const t = b.data.totals || {};
     const client = b.data.client || {};
     const amount = r2(kind === 'tds' ? t.tdsAmount : t.tcsAmount);
+    const pan = client.pan || panFromGstin(client.gstin);
     return {
       id: b.id,
       invoiceNumber: b.invoiceNumber || '',
@@ -68,7 +70,9 @@ export const salesTaxRows = (bills, kind = 'tds', range = {}) => (bills || [])
       quarter: quarterOf(b.invoiceDate),
       party: client.name || b.clientName || '',
       gstin: client.gstin || '',
-      pan: client.pan || panFromGstin(client.gstin),
+      pan,
+      // v1.10.88 (#180) - TCS from a buyer without a valid PAN (higher rate, s.397(2)).
+      ...(kind === 'tcs' && tcsNoPanApplies(opt.tcsSection) && !validPan(pan) ? { noPan: true } : {}),
       section: sectionLabel(kind === 'tds' ? (opt.tdsSection || '194Q') : (opt.tcsSection || '206C(1H)')),
       rate: Number(kind === 'tds' ? opt.tdsRate : opt.tcsRate) || 0,
       taxable: taxableOf(b),
@@ -119,6 +123,14 @@ export const totalsBy = (rows, keyOf) => {
   }
   return [...map.values()].sort((a, b) => a.key.localeCompare(b.key));
 };
+
+// TDS can be added while recording a payment on an Indian sales invoice that
+// does not already show TDS (one that does is owed its Net Receivable).
+// v1.10.88 (#258) - moved from Dashboard.jsx; the receipt form uses it too.
+export const tdsEntryAllowed = (bill) => !!bill && SALES_INVOICE_TYPES.includes(bill.invoiceType || 'tax-invoice')
+  && (bill.data?.profile?.country || 'India') === 'India' && !(Number(bill.data?.totals?.tdsAmount) > 0)
+  // v1.10.83 - a client abroad does not deduct Indian TDS.
+  && ['', 'India'].includes(String(bill.data?.client?.country || '').trim());
 
 // A client paid less because they deducted TDS the invoice did not show: the
 // invoice takes the TDS (section, rate on the value before GST), so it is owed

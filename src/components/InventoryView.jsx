@@ -1,18 +1,19 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Package, Search, Plus, Edit3, Trash2, X, Save, Upload, FileUp, Table2, Factory, Barcode, SlidersHorizontal, ClipboardList } from 'lucide-react';
 import { getAllProducts, saveProduct, deleteProduct, getProfile, getStockAlertSettings, getEnabledModules, activePriceLevels } from '../store';
-import { cleanLevelPrices, levelCsvHeaders, levelCsvCells } from '../utils/priceLevels';
+import { cleanLevelPrices, levelCsvHeaders, levelCsvCells, productDiscountFields, productDiscountProblem, discountCell } from '../utils/priceLevels';
 import { PriceLevelPrices } from './PriceLevelFields';
 import { getAllUnits, getCountryConfig, formatCurrency, isModuleEnabled, isServiceProduct, trackedStock, filterUnitsByMode, getDefaultUnitForMode } from '../utils';
 import { productsCsvToList, PRODUCTS_SAMPLE } from '../utils/listCsv';
 import CsvListImport from './CsvListImport';
-import { bomError, unitCost } from '../utils/manufacturing';
+import { bomError, unitCost, isKit, kitAvailable } from '../utils/manufacturing';
 import { BomEditor, MakeModal, ProductionList } from './Manufacturing';
 import { toast } from './Toast';
 import { confirmAction } from './ConfirmModal';
 import HelpButton from './HelpButton';
 import PageHeader, { BarButton } from './PageHeader';
 import ProductBulkEdit from './ProductBulkEdit';
+import { takeBulkEdit } from '../utils/openBulkEdit';
 import TableExport from './TableExport';
 import ProductUpdateImport from './ProductUpdateImport';
 import BarcodeLabels from './BarcodeLabels';
@@ -31,6 +32,10 @@ const SORT_GETTERS = {
   stock: (p) => trackedStock(p),
 };
 import { CategoryBrandFields, AltUnitFields, ProductFilters, StockAdjustModal } from './StockFields';
+// v1.10.88 (#229) - Batch and expiry (Settings -> Features); nothing shows while it is off.
+import { useBatchDocs } from './useBatchStock';
+import { BatchListModal } from './BatchFields';
+import { batchMoves, productBatches, tracksBatches } from '../utils/batches';
 
 // v1.10.29 — reported: "here purchase price and selling price need".
 // Product now carries BOTH: `purchasePrice` (what we paid the supplier) and
@@ -45,18 +50,21 @@ const emptyForm = {
   // kind: v1.10.83 (#121) - 'goods' or 'service' (a service has no stock).
   kind: 'goods', name: '', hsn: '', purchasePrice: '', sellingPrice: '', taxPercent: '', gstTreatment: '', unit: 'Pcs', stock: '', description: '',
   mrp: '', // v1.10.86 - (#189, #192) optional printed price (information only)
-  madeHere: false, bom: [],
+  defaultDiscount: '', defaultDiscountType: 'percent', // v1.10.87 (#219) - optional, filled on invoice lines
+  madeHere: false, bom: [], kit: false, // kit: v1.10.88 (#244) - sold from its items
   barcode: '', // v1.10.85 (#137) - optional, one per product
   levelPrices: {}, // v1.10.85 - price per level, { '1': 90 } (Price levels on)
   // v1.10.85 (#142, #148) - category path, brand, and a second unit (Box = 12 Pcs).
   category: '', brand: '', altUnit: '', altFactor: '', altPrice: '',
+  trackBatches: false, // v1.10.88 (#229) - only shown with Batch and expiry on
 };
 
 export default function InventoryView({ onOpenPurchases }) {
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState('');
   // v1.10.77 (#85) - edit many products at once (see ProductBulkEdit).
-  const [bulkEdit, setBulkEdit] = useState(false);
+  // v1.10.88 - or straight away, from GST Returns -> Fix HSN in Products.
+  const [bulkEdit, setBulkEdit] = useState(takeBulkEdit);
   // v1.10.84 (#177) - tick products, then delete them in one go.
   const [picked, setPicked] = useState(() => new Set());
   const [showForm, setShowForm] = useState(false);
@@ -87,6 +95,10 @@ export default function InventoryView({ onOpenPurchases }) {
   const [filters, setFilters] = useState({ category: '', brand: '', lowStock: false });
   const [adjusting, setAdjusting] = useState(null);
   const poOn = isModuleEnabled('purchaseOrders', getEnabledModules());
+  // v1.10.88 (#229) - stock by batch, worked out from the bills (utils/batches.js).
+  const { on: batchOn, docs: batchDocs } = useBatchDocs();
+  const [batchesOf, setBatchesOf] = useState(null);
+  const moves = useMemo(() => (batchOn && batchDocs ? batchMoves({ ...batchDocs, products }) : null), [batchOn, batchDocs, products]);
 
   const loadProducts = async () => {
     try {
@@ -142,12 +154,15 @@ export default function InventoryView({ onOpenPurchases }) {
       purchasePrice: product.purchasePrice ?? '',
       sellingPrice: product.sellingPrice ?? product.rate ?? '',
       mrp: product.mrp ?? '',
+      defaultDiscount: product.defaultDiscount ?? '',
+      defaultDiscountType: product.defaultDiscountType || 'percent',
       taxPercent: product.taxPercent || '',
       gstTreatment: product.gstTreatment || '',
       unit: product.unit || 'Nos',
       stock: product.stock ?? '', // v1.10.74 - was `|| ''`, which blanked a stock of 0
       description: product.description || '',
       madeHere: !!product.madeHere,
+      kit: !!product.kit,
       bom: (product.bom || []).map((l) => ({ productId: l.productId, qty: String(l.qty ?? '') })),
       barcode: product.barcode || '',
       levelPrices: product.levelPrices || {},
@@ -156,6 +171,7 @@ export default function InventoryView({ onOpenPurchases }) {
       altUnit: product.altUnit || '',
       altFactor: product.altFactor ?? '',
       altPrice: product.altPrice ?? '',
+      trackBatches: !!product.trackBatches,
     });
     setEditingId(product.id);
     setShowForm(true);
@@ -199,6 +215,8 @@ export default function InventoryView({ onOpenPurchases }) {
     if (catProblem) { toast(catProblem, 'warning'); return; }
     const altProblem = form.kind === 'service' ? '' : altUnitProblem(form);
     if (altProblem) { toast(altProblem, 'warning'); return; }
+    const discProblem = productDiscountProblem(form.defaultDiscount, form.defaultDiscountType);
+    if (discProblem) { toast(discProblem, 'warning'); return; }
     const alt = form.kind !== 'service' && String(form.altUnit || '').trim();
     try {
       // v1.10.29 — Persist both prices. `rate` mirrors sellingPrice so any
@@ -218,17 +236,20 @@ export default function InventoryView({ onOpenPurchases }) {
         rate: sellingPrice, // mirror for legacy readers
         // v1.10.86 - (#189) blank MRP: the field goes (undefined is not saved).
         mrp: Number(form.mrp) > 0 ? Number(form.mrp) : undefined,
+        // v1.10.87 (#219) - blank or 0: no default discount (the fields go).
+        ...productDiscountFields(form.defaultDiscount, form.defaultDiscountType),
         taxPercent: form.taxPercent ? parseFloat(form.taxPercent) : 0,
         gstTreatment: form.gstTreatment || '',
         unit: form.unit,
         kind: service ? 'service' : 'goods',
         // #121 - a service has no stock; blank stock is "not tracked" (it used
         // to save 0, which showed Out of Stock for things never counted).
-        stock: service || form.stock === '' ? undefined : parseFloat(form.stock),
+        // #244 - a kit has no stock of its own: its items' stock is what counts.
+        stock: service || form.stock === '' || (mfgOn && form.madeHere && form.kit) ? undefined : parseFloat(form.stock),
         description: form.description.trim(),
         // Only written while the feature is on; otherwise the fields a product
         // already has are kept as they are (spread above).
-        ...(mfgOn ? (form.madeHere && !service ? { madeHere: true, bom } : { madeHere: false }) : {}),
+        ...(mfgOn ? (form.madeHere && !service ? { madeHere: true, bom, kit: form.kit ? true : undefined } : { madeHere: false, kit: undefined }) : {}),
         // Same rule: written only while Barcodes is on.
         ...(barcodesOn ? { barcode } : {}),
         ...(levels.length ? { levelPrices: cleanLevelPrices(form.levelPrices) } : {}),
@@ -238,6 +259,8 @@ export default function InventoryView({ onOpenPurchases }) {
         altUnit: alt || undefined,
         altFactor: alt ? Number(form.altFactor) : undefined,
         altPrice: alt && String(form.altPrice ?? '').trim() !== '' ? Number(form.altPrice) : undefined,
+        // v1.10.88 (#229) - written only while Batch and expiry is on.
+        ...(batchOn ? { trackBatches: !service && form.trackBatches ? true : undefined } : {}),
       };
       await saveProduct(product);
       toast(editingId ? 'Product updated' : 'Product added', 'success');
@@ -322,12 +345,12 @@ export default function InventoryView({ onOpenPurchases }) {
               title="Make: record production - uses up raw materials and adds the finished product to stock" />
           )}
         </>}
-        primary={<button className="btn btn-primary" onClick={openAdd}><Plus size={18} /> Add Product</button>}
+        primary={<button className="btn btn-primary" onClick={openAdd} title="Add a new product or service to your list"><Plus size={18} /> Add Product</button>}
       />
       {showUpdates && <ProductUpdateImport onClose={() => setShowUpdates(false)} onDone={(result) => { setShowUpdates(false); loadProducts(); toast(`${result.updated} products updated`, 'success'); }} />}
       {showImport && (
         <CsvListImport what="products" sample={PRODUCTS_SAMPLE} sampleName="Products-sample.csv" doc="products#import"
-          intro={`One product or service per row: Name (required), Type (Goods or Service), HSN/SAC, Unit, Purchase Price, Selling Price, MRP (optional), GST %, Stock (leave Stock blank for a service) and Barcode (optional).${levels.length ? ` With price levels: ${levelCsvHeaders(levels).join(', ')}.` : ''} For a product already saved, details that are empty on it are filled in from the file; nothing already filled is changed.`}
+          intro={`One product or service per row: Name (required), Type (Goods or Service), HSN/SAC, Unit, Purchase Price, Selling Price, MRP (optional), Default Discount (optional: 10% or an amount), GST %, Stock (leave Stock blank for a service) and Barcode (optional).${levels.length ? ` With price levels: ${levelCsvHeaders(levels).join(', ')}.` : ''} For a product already saved, details that are empty on it are filled in from the file; nothing already filled is changed.`}
           parse={(rows) => { const r = productsCsvToList(rows, products, levels, { barcodes: barcodesOn }); return { list: r.products, updates: r.updates, skipped: r.skipped, errors: r.errors }; }}
           save={saveProduct} onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); loadProducts(); }} />
       )}
@@ -368,7 +391,7 @@ export default function InventoryView({ onOpenPurchases }) {
                 <span className="form-label" id="product-kind-label">This is a <HelpButton title="Goods or service" doc="products#goods-or-service" size={14} /></span>
                 <div role="radiogroup" aria-labelledby="product-kind-label" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                   {[['goods', 'Goods (stock counted)'], ['service', 'Service (no stock)']].map(([id, label]) => (
-                    <button key={id} type="button" role="radio" aria-checked={form.kind === id}
+                    <button key={id} type="button" role="radio" aria-checked={form.kind === id} title={id === 'goods' ? 'Goods: stock is counted when you buy and sell' : 'Service: no stock is kept, e.g. a repair or a fee'}
                       className={`type-chip ${form.kind === id ? 'type-chip-active' : ''}`} onClick={() => setKind(id)}>{label}</button>
                   ))}
                 </div>
@@ -404,6 +427,21 @@ export default function InventoryView({ onOpenPurchases }) {
                   placeholder="0.00" min="0" step="any"
                   title="Maximum retail price printed on the pack. Comes onto the invoice line; it never changes the rate or GST." />
               </div>
+              {/* v1.10.87 (#219) - filled in as the line's discount when this product is picked on an invoice. */}
+              <div className="form-group">
+                <label className="form-label" htmlFor="product-default-discount">Default discount <HelpButton title="Default discount" doc="products#default-discount" size={14} /></label>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <input id="product-default-discount" type="number" className="form-input" value={form.defaultDiscount}
+                    onChange={e => updateField('defaultDiscount', e.target.value)}
+                    placeholder="None" min="0" step="any" style={{ flex: 1, minWidth: 0 }}
+                    title="Put on the invoice line when this product is picked. You can still change it on the line." />
+                  <select className="form-input" value={form.defaultDiscountType} aria-label="Default discount in % or amount"
+                    onChange={e => updateField('defaultDiscountType', e.target.value)} style={{ width: 58 }}>
+                    <option value="percent">%</option>
+                    <option value="fixed">{getCountryConfig(profileCountry).currencySymbol || profileCurrency}</option>
+                  </select>
+                </div>
+              </div>
               <div className="form-group">
                 <label className="form-label">GST %</label>
                 <input type="number" className="form-input" value={form.taxPercent}
@@ -431,11 +469,25 @@ export default function InventoryView({ onOpenPurchases }) {
                   {(form.kind === 'service' ? serviceUnits : units).map(u => <option key={u.label} value={u.label}>{u.label}{u.custom ? ' ★' : ''}</option>)}
                 </select>
               </div>
-              {form.kind !== 'service' && (
+              {form.kind !== 'service' && !(mfgOn && form.madeHere && form.kit) && (
                 <div className="form-group">
                   <label className="form-label">Stock Quantity</label>
                   <input type="number" className="form-input" value={form.stock}
                     onChange={e => updateField('stock', e.target.value)} placeholder="Blank = not counted" min="0" />
+                </div>
+              )}
+              {batchOn && form.kind !== 'service' && (
+                <div className="form-group" style={{ gridColumn: 'span 2' }}>
+                  <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', fontSize: '0.85rem', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={!!form.trackBatches} onChange={e => updateField('trackBatches', e.target.checked)}
+                      style={{ width: 16, height: 16, accentColor: 'var(--primary)', marginTop: 2 }} />
+                    <span>
+                      <strong>Track batches</strong> <HelpButton title="Batch and expiry" doc="products#batches" size={14} />
+                      <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                        Purchase bills take the batch no. and expiry of this product, and invoices pick the batch that expires first. Stock you have now counts as Unbatched.
+                      </span>
+                    </span>
+                  </label>
                 </div>
               )}
               {barcodesOn && (
@@ -465,13 +517,13 @@ export default function InventoryView({ onOpenPurchases }) {
                   onChange={e => updateField('description', e.target.value)} placeholder="Brief description..." />
               </div>
               {mfgOn && form.kind !== 'service' && (
-                <BomEditor productId={editingId} madeHere={form.madeHere} bom={form.bom} products={products} currency={profileCurrency}
-                  onChange={({ madeHere, bom }) => setForm((prev) => ({ ...prev, madeHere, bom }))} />
+                <BomEditor productId={editingId} madeHere={form.madeHere} kit={form.kit} bom={form.bom} products={products} currency={profileCurrency}
+                  onChange={({ madeHere, kit, bom }) => setForm((prev) => ({ ...prev, madeHere, kit, bom }))} />
               )}
             </div>
             <div className="flex gap-2 justify-end mt-4">
-              <button className="btn btn-secondary" onClick={closeForm}>Cancel</button>
-              <button className="btn btn-primary" onClick={handleSave}>
+              <button className="btn btn-secondary" onClick={closeForm} title="Close without saving">Cancel</button>
+              <button className="btn btn-primary" onClick={handleSave} title={editingId ? 'Save the changes to this product' : 'Save this product'}>
                 <Save size={16} /> {editingId ? 'Update' : 'Save'}
               </button>
             </div>
@@ -485,8 +537,8 @@ export default function InventoryView({ onOpenPurchases }) {
           <h3>Products & Services <HelpButton title="The product list" doc="products#product-list" size={16} /></h3>
           {!bulkEdit && (
             <TableExport title="Products" filename="Products"
-              headers={['Name', 'Type', 'HSN/SAC', 'Purchase price', 'Selling price', 'MRP', 'GST %', 'Unit', 'Stock', ...barcodeCols(barcodesOn), 'Category', 'Brand', ...levelCsvHeaders(levels)]}
-              rows={filtered.map((p) => [p.name, isServiceProduct(p) ? 'Service' : 'Goods', p.hsn || '', Number(p.purchasePrice) || 0, Number(p.sellingPrice ?? p.rate) || 0, Number(p.mrp) > 0 ? Number(p.mrp) : '', Number(p.taxPercent) || 0, p.unit || 'Nos', trackedStock(p) ?? '', ...(barcodesOn ? [p.barcode || ''] : []), p.category || '', p.brand || '', ...levelCsvCells(p, levels)])} />
+              headers={['Name', 'Type', 'HSN/SAC', 'Purchase price', 'Selling price', 'MRP', 'Default Discount', 'GST %', 'Unit', 'Stock', ...barcodeCols(barcodesOn), 'Category', 'Brand', ...levelCsvHeaders(levels)]}
+              rows={filtered.map((p) => [p.name, isServiceProduct(p) ? 'Service' : 'Goods', p.hsn || '', Number(p.purchasePrice) || 0, Number(p.sellingPrice ?? p.rate) || 0, Number(p.mrp) > 0 ? Number(p.mrp) : '', discountCell(p), Number(p.taxPercent) || 0, p.unit || 'Nos', trackedStock(p) ?? '', ...(barcodesOn ? [p.barcode || ''] : []), p.category || '', p.brand || '', ...levelCsvCells(p, levels)])} />
           )}
         </div>
         {bulkEdit && filtered.length > 0 ? (
@@ -496,7 +548,7 @@ export default function InventoryView({ onOpenPurchases }) {
             <Package size={48} />
             <p>{products.length === 0 ? 'No products yet. Add your first product.' : 'No products match your search or filters.'}</p>
             {products.length === 0 && (
-              <button className="btn btn-primary" onClick={openAdd}><Plus size={18} /> Add Product</button>
+              <button className="btn btn-primary" onClick={openAdd} title="Add your first product or service"><Plus size={18} /> Add Product</button>
             )}
           </div>
         ) : (
@@ -504,7 +556,7 @@ export default function InventoryView({ onOpenPurchases }) {
             {pickedShown.length > 0 && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', padding: '0.5rem 0.75rem', margin: '0 0 0.5rem', background: 'var(--primary-light)', borderRadius: 8 }}>
                 <strong style={{ fontSize: '0.88rem' }}>{pickedShown.length} selected</strong>
-                <button type="button" className="btn btn-secondary" style={{ color: '#dc2626', borderColor: '#dc2626' }} onClick={() => deletePicked(pickedShown)}>
+                <button type="button" className="btn btn-secondary" style={{ color: '#dc2626', borderColor: '#dc2626' }} onClick={() => deletePicked(pickedShown)} title="Delete the ticked products">
                   <Trash2 size={14} /> Delete selected
                 </button>
                 {barcodesOn && (
@@ -513,7 +565,7 @@ export default function InventoryView({ onOpenPurchases }) {
                     <Barcode size={14} /> Print labels
                   </button>
                 )}
-                <button type="button" className="btn btn-secondary" onClick={() => setPicked(new Set())}>Clear</button>
+                <button type="button" className="btn btn-secondary" onClick={() => setPicked(new Set())} title="Untick all products">Clear</button>
               </div>
             )}
             <table className="data-table">
@@ -550,7 +602,7 @@ export default function InventoryView({ onOpenPurchases }) {
                       )}
                       {mfgOn && product.madeHere && (
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 400 }}>
-                          Made here · cost {formatCurrency(unitCost(product, products), profileCurrency)} per {product.unit || 'unit'}
+                          {product.kit ? 'Kit, sold from its items' : 'Made here'} · cost {formatCurrency(unitCost(product, products), profileCurrency)} per {product.unit || 'unit'}
                         </div>
                       )}
                     </td>
@@ -568,6 +620,8 @@ export default function InventoryView({ onOpenPurchases }) {
                       {/* #121 - a service, or stock never entered, is not counted: never "Out of Stock". */}
                       {isServiceProduct(product) ? (
                         <span className="text-muted" title="A service has no stock">Service</span>
+                      ) : isKit(product) ? (
+                        <span title="How many kits the stock of its items allows">{kitAvailable(product, products) === null ? '-' : `${kitAvailable(product, products)} kits`}</span>
                       ) : trackedStock(product) === null ? (
                         <span className="text-muted" title="No stock entered, so it is not counted">-</span>
                       ) : trackedStock(product) <= 0 ? (
@@ -577,13 +631,19 @@ export default function InventoryView({ onOpenPurchases }) {
                       ) : (
                         product.stock
                       )}
+                      {moves && tracksBatches(product) && (
+                        <div>
+                          <button type="button" className="link-btn" style={{ fontSize: '0.72rem' }} title="See this product's stock by batch, with the expiry of each"
+                            onClick={() => setBatchesOf(product)}>Batches</button>
+                        </div>
+                      )}
                     </td>
                     <td>
                       <div className="table-actions">
                         <button className="icon-btn icon-btn-blue" onClick={() => openEdit(product)} title="Edit">
                           <Edit3 size={15} />
                         </button>
-                        {!isServiceProduct(product) && (
+                        {!isServiceProduct(product) && !isKit(product) && (
                           <button className="icon-btn" onClick={() => setAdjusting(product)} title="Adjust stock (damaged, lost, found...)" aria-label={`Adjust stock of ${product.name}`}>
                             <SlidersHorizontal size={15} />
                           </button>
@@ -600,6 +660,7 @@ export default function InventoryView({ onOpenPurchases }) {
           </div>
         )}
       </div>
+      {batchesOf && <BatchListModal product={batchesOf} rows={productBatches(batchesOf, moves)} onClose={() => setBatchesOf(null)} />}
       {mfgOn && <ProductionList products={products} currency={profileCurrency} reloadKey={mfgReload} onChanged={afterProduction} />}
     </div>
   );

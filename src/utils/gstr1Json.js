@@ -25,12 +25,24 @@ export function hsnTable(rows, fp) {
     const { b2b, ...row } = r; // eslint-disable-line no-unused-vars
     return { num: i + 1, ...row, desc: String(row.desc || '').trim().slice(0, HSN_DESC_MAX).trim() };
   };
-  if (!hsnSplitFrom(fp)) return { data: mergeHsnRows(rows).map(clean) };
+  // v1.10.88 - a row that nets to nothing (sold and fully returned in the
+  // month: no quantity, value or tax) says nothing and is not written.
+  const some = (r) => r.qty || r.txval || r.iamt || r.camt || r.samt || r.csamt;
+  if (!hsnSplitFrom(fp)) return { data: mergeHsnRows(rows).filter(some).map(clean) };
   return {
-    hsn_b2b: rows.filter((r) => r.b2b).map(clean),
-    hsn_b2c: rows.filter((r) => !r.b2b).map(clean),
+    hsn_b2b: rows.filter((r) => r.b2b && some(r)).map(clean),
+    hsn_b2c: rows.filter((r) => !r.b2b && some(r)).map(clean),
   };
 }
+
+// v1.10.88 - an HSN typed with spaces or dots ("4802 90", "4802.90.10") is
+// sent as its digits: the portal takes digits only (4, 6 or 8 of them).
+export const cleanHsn = (value) => {
+  const raw = String(value ?? '').trim();
+  return /^[\d\s.]+$/.test(raw) ? raw.replace(/[\s.]/g, '') : raw;
+};
+// The portal's HSN / SAC: 4, 6 or 8 digits.
+export const hsnFormatOk = (hsn) => /^(\d{4}|\d{6}|\d{8})$/.test(cleanHsn(hsn));
 
 // #141 - a GSTIN pasted with a space or an invisible character looked right
 // on screen but failed the format check (and the portal). Keep only 0-9 A-Z
@@ -264,7 +276,7 @@ export function hsnSummary(bills) {
     const b2b = hsnIsB2B(bill);
     const sign = hsnSign(bill);
     for (const item of bill.data?.items || []) {
-      const hsn = String(item.hsn || '').trim();
+      const hsn = cleanHsn(item.hsn);
       if (!hsn || hsn === 'N/A') { missingHsn += 1; continue; }
       const uqc = hsnUqc(item);
       if (uqc === 'OTH' && item.unit) customUnit += 1;
@@ -304,6 +316,45 @@ export const hsnRowValue = (r) => r2(r.txval + r.iamt + r.camt + r.samt + r.csam
 // (v3.1.6+). "Total Value" last or "Rate %" made the importer refuse the file.
 export const HSN_CSV_HEADERS = ['HSN', 'Description', 'UQC', 'Total Quantity', 'Total Value', 'Rate', 'Taxable Value', 'Integrated Tax Amount', 'Central Tax Amount', 'State/UT Tax Amount', 'Cess Amount'];
 export const hsnCsvRow = (r) => [r.hsn_sc, r.desc, r.uqc, r.qty, hsnRowValue(r).toFixed(2), r.rt, r.txval.toFixed(2), r.iamt.toFixed(2), r.camt.toFixed(2), r.samt.toFixed(2), r.csamt.toFixed(2)];
+
+// v1.10.87 (#227) - the GSTR-1 tables as one Excel workbook: a Summary sheet
+// (GSTIN, period, rows and totals per table), then one sheet per table with
+// the same headers and cells as its CSV. tables: [{ sheet, headers, rows }].
+// Money and count columns go in as numbers so Excel can total them; the
+// Summary only adds up those cells, it does no tax maths of its own.
+const NUM_COL = /value|amount|igst|cgst|sgst|cess|quantity|total number|cancelled|exchange rate/i;
+const SUMMARY_COLS = [
+  ['Invoice / Note Value', /^(invoice|note|total) value/i],
+  ['Taxable Value', /^taxable value/i],
+  ['IGST', /igst|integrated tax/i],
+  ['CGST', /cgst|central tax/i],
+  ['SGST / UTGST', /sgst|state\/ut tax/i],
+  ['Cess', /cess/i],
+];
+export function gstr1Workbook(tables, { gstin = '', fp = '', business = '' } = {}) {
+  const cell = (h, v) => (NUM_COL.test(h) && v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : v);
+  const sheets = tables.map((t) => ({ name: t.sheet, rows: [t.headers, ...t.rows.map((r) => r.map((v, i) => cell(t.headers[i] || '', v)))] }));
+  const totals = sheets.map(({ name, rows }) => {
+    const [head, ...body] = rows;
+    return [name, body.length, ...SUMMARY_COLS.map(([, re]) => {
+      const c = head.findIndex((h) => re.test(h));
+      return c < 0 ? '' : Math.round(body.reduce((s, r) => s + (typeof r[c] === 'number' ? r[c] : 0), 0) * 100) / 100;
+    })];
+  });
+  const summary = [
+    ['GSTR-1 summary'],
+    ['GSTIN', gstin],
+    ['Business', business],
+    ['Return period (MMYYYY)', String(fp)],
+    [],
+    ['Table', 'Rows', ...SUMMARY_COLS.map(([label]) => label)],
+    ...totals,
+    // v1.10.87 (review) - credit / debit notes are positive here, as on the
+    // portal: each table is its own total, not net sales.
+    ...(sheets.some((s) => /^CDN/.test(s.name)) ? [[], ['CDNR and CDNUR are credit and debit notes, shown as positive values as on the GST portal: each row is the total of that table alone, not net sales.']] : []),
+  ];
+  return [{ name: 'Summary', rows: summary }, ...sheets];
+}
 
 // v1.10.86 (#209) - Table 14(a): supplies made through an e-commerce operator
 // that collects TCS on them (section 52), one row per operator GSTIN

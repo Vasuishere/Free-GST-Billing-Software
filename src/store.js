@@ -1,7 +1,7 @@
 // File-based storage via local Express API server
 // All data persists as JSON files in the ./data/ folder
 
-import { getFinancialYearLabel, parseLocalDate, nextCounterValue, startFor, numberSeriesFor, counterKeyFor, formatDocNumber, seriesNumberOf, INVOICE_TYPES, savedPdfNameFor, stockUpdates, appliedStock, stockDelta, isModuleEnabled, businessKeyOf } from './utils';
+import { getFinancialYearLabel, parseLocalDate, nextCounterValue, startFor, numberSeriesFor, counterKeyFor, formatDocNumber, seriesNumberOf, INVOICE_TYPES, savedPdfNameFor, stockUpdates, appliedStock, stockDelta, isModuleEnabled, businessKeyOf, findSameBusiness } from './utils';
 import { poCounterKey, formatPoNumber } from './utils/purchaseOrders';
 import { dnCounterKey, formatDnNumber } from './utils/debitNotes';
 import { salesOrderOf, releaseChallansPlan, reabsorbChallansPlan } from './utils/salesOrders';
@@ -9,7 +9,9 @@ import { DEFAULT_LEVEL_NAMES, normaliseLevelNames, priceLevelList } from './util
 
 import { logProblem } from './utils/problemLog';
 import { setUpdateProgress } from './utils/updateNotice';
-import { defaultTermsFor } from './utils/termsDefaults';
+import { defaultTermsFor, termsForType, isStockTerms } from './utils/termsDefaults';
+import { flushPrefs, readPrefs, writePrefs } from './utils/prefsMirror';
+import { BIZ_MARK, copyKey, isBizCopy, liveBusiness } from './utils/bizKeys';
 import { isBrowserMode, browserApiFetch } from './utils/browserApi';
 import { isSupabaseMode } from './utils/supabaseClient';
 import { supabaseApiFetch } from './utils/supabaseApi';
@@ -22,8 +24,12 @@ export const updateProductsFromCsv = (changes, allowStock = false) => apiFetch(`
 // log: no answer at all (server stopped) and 5xx. 4xx is left alone - a 409
 // duplicate number or a 404 is an answer the caller handles. Method, path and
 // status only, never the request body (it holds invoices and clients).
+// v1.10.90 - a 5xx is also shown on screen (ApiProblemBanner.jsx) with the
+// reason and Copy details / Report: a screen that just stayed empty told the
+// user nothing (ERR-122).
 const logApiProblem = (options, url, status, message) => {
-  logProblem({ kind: 'api', message, api: { method: options.method || 'GET', path: url, status } });
+  const entry = logProblem({ kind: 'api', message, api: { method: options.method || 'GET', path: url, status } });
+  if (status >= 500 && entry && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('fgsb:api-problem', { detail: entry }));
 };
 
 async function apiFetch(url, options = {}) {
@@ -52,7 +58,7 @@ async function apiFetch(url, options = {}) {
     // v1.10.85 - a phone removed on the PC (or whose pairing ran out): back to
     // the pairing page instead of every screen failing.
     if (res.status === 401 && body?.code === 'not-paired' && typeof location !== 'undefined') location.assign('/pair');
-    const err = new Error(body?.error || `API error: ${res.status}`);
+    const err = new Error(`${body?.error || `API error: ${res.status}`}${body?.detail ? ` (${body.detail})` : ''}`);
     err.status = res.status;
     err.body = body;
     // v1.10.85 - the books are closed for that date: App.jsx says why, once
@@ -152,6 +158,7 @@ export const saveCostCentres = (list) => apiFetch(`${API}/meta/costCentres`, {
 const DEFAULT_STOCK_ALERT_SETTINGS = {
   enabled: true,
   threshold: 5,    // products with `stock <= threshold` are flagged
+  expiryDays: 90,  // v1.10.88 (#229) - batches expiring within this many days (Batch and expiry on)
 };
 
 export const getStockAlertSettings = async () => {
@@ -181,22 +188,48 @@ export const applyStockChanges = async (changes) => {
 };
 
 // ---- Invoice Display Options (checkboxes like showGST, showLogo etc.) ----
+// v1.10.89 (#279) - each business has its own (utils/bizKeys.js); the shared
+// copy from before is read until it does. `biz`: a save sent a moment later
+// still goes to the business it was made for.
+export const getMeta = async (key) => (await apiFetch(`${API}/meta/${encodeURIComponent(key)}`)).value ?? null;
+export const setMeta = (key, value) => apiFetch(`${API}/meta/${encodeURIComponent(key)}`, { method: 'POST', body: JSON.stringify({ value }) });
 export const getInvoiceDisplayOptions = async () => {
-  const { value } = await apiFetch(`${API}/meta/invoiceDisplayOptions`);
-  return value || null;
+  const biz = liveBusiness();
+  return (biz && await getMeta(copyKey('invoiceDisplayOptions', biz))) || getMeta('invoiceDisplayOptions');
 };
 
-export const saveInvoiceDisplayOptions = async (options) => {
-  await apiFetch(`${API}/meta/invoiceDisplayOptions`, {
-    method: 'POST',
-    body: JSON.stringify({ value: options }),
-  });
+export const saveInvoiceDisplayOptions = async (options, biz = liveBusiness()) => {
+  await setMeta(biz ? copyKey('invoiceDisplayOptions', biz) : 'invoiceDisplayOptions', options);
+};
+
+// v1.10.89 (#279) - the terms template this business's new invoices start with.
+export const getDefaultTermsId = async () => {
+  const biz = liveBusiness();
+  return biz ? getMeta(copyKey('defaultTermsId', biz)) : null;
+};
+// `biz`: the business of the invoice the terms were picked on. One already begun
+// stays its own business's after another is opened (v1.10.89 review).
+export const setDefaultTermsId = async (id, biz = liveBusiness()) => {
+  if (!biz) return;
+  await setMeta(copyKey('defaultTermsId', biz), id);
+  const last = await getLastTermsPreset(biz);
+  if (last?.used) await setLastTermsPreset({ ...last, used: false }, biz);
+};
+// v1.10.89 - the business-type preset picked last on a new invoice ({ id, used },
+// see startTermsOf). Picking a saved template after it makes `used` false.
+export const getLastTermsPreset = async (biz = liveBusiness()) => {
+  return biz ? getMeta(copyKey('lastTermsPreset', biz)) : null;
+};
+export const setLastTermsPreset = async (last, biz = liveBusiness()) => {
+  if (biz) await setMeta(copyKey('lastTermsPreset', biz), last);
 };
 
 // v1.10.83 - change some invoice defaults (the options a NEW invoice starts
 // with): the browser copy and the server copy, which wins on the invoice screen.
+// v1.10.87 (review) - true when the server copy (the one New Invoice reads)
+// was saved, so "Use these for new invoices" never says Saved when it was not.
 export const patchInvoiceDefaults = async (patch) => {
-  if (!patch || !Object.keys(patch).length) return;
+  if (!patch || !Object.keys(patch).length) return true;
   try {
     const local = JSON.parse(localStorage.getItem('freegstbill_invoiceOptions') || '{}');
     localStorage.setItem('freegstbill_invoiceOptions', JSON.stringify({ ...local, ...patch }));
@@ -204,7 +237,9 @@ export const patchInvoiceDefaults = async (patch) => {
   try {
     const server = (await getInvoiceDisplayOptions()) || {};
     await saveInvoiceDisplayOptions({ ...server, ...patch });
+    return true;
   } catch { /* offline: the browser copy above still applies */ }
+  return false;
 };
 
 // ---- Region preference: 'india' | 'international' | 'both' (default 'both') ----
@@ -233,7 +268,7 @@ export const getEnabledModules = () => {
 // v1.10.83 - the sidebar listens for this, so a switch in Settings shows
 // at once instead of on the next unrelated re-render.
 const MENU_EVENT = 'fgsb-menu-changed';
-const menuChanged = () => { try { window.dispatchEvent(new Event(MENU_EVENT)); } catch { /* no window */ } };
+export const menuChanged = () => { try { window.dispatchEvent(new Event(MENU_EVENT)); } catch { /* no window */ } };
 export const onMenuChanged = (fn) => {
   window.addEventListener(MENU_EVENT, fn);
   return () => window.removeEventListener(MENU_EVENT, fn);
@@ -244,7 +279,7 @@ export const setEnabledModules = (map) => {
   menuChanged();
 };
 
-// v1.10.83 - business type (one per PC, like the switches it sets; null =
+// v1.10.83 - business type (v1.10.89: one per business, utils/bizKeys.js; null =
 // "Not chosen yet", which is what everyone who updates starts with) and the
 // sidebar order (list of item ids). Both mirrored to the data folder by
 // prefsMirror.
@@ -305,6 +340,22 @@ export const getMenuDots = () => { try { return localStorage.getItem(MENU_DOTS_K
 export const setMenuDots = (on) => {
   try { localStorage.setItem(MENU_DOTS_KEY, on ? '1' : '0'); } catch { /* ignore */ }
   menuChanged();
+};
+// v1.10.88 - Settings -> Features -> Reminders: the switches the user changed,
+// { kind: true | false }; the rest keep their default (utils/attention.js
+// reminderOn). This computer only; mirrored like the red dots switch.
+const REMINDERS_KEY = 'gst_reminders';
+export const getReminderSwitches = () => {
+  try {
+    const v = JSON.parse(localStorage.getItem(REMINDERS_KEY) || '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch { return {}; }
+};
+export const setReminderSwitch = (kind, on) => {
+  const next = { ...getReminderSwitches(), [kind]: !!on };
+  try { localStorage.setItem(REMINDERS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  menuChanged(); // the bell's count and the dots follow at once
+  return next;
 };
 
 // v1.10.85 - the names of the price levels (Settings -> Features -> Price
@@ -428,7 +479,10 @@ export const purgeTrashedBill = async (id) => apiFetch(`${API}/trash/${encodeURI
 
 // ---- Profile ----
 export const saveProfile = async (profile) => {
-  return apiFetch(`${API}/profile`, { method: 'POST', body: JSON.stringify(profile) });
+  // v1.10.89 - an opened hidden business: its key, so its copy is saved too.
+  const key = businessKeyOf(profile);
+  const hiddenId = key && [...openedHidden].find(([, o]) => businessKeyOf(o.profile) === key)?.[0];
+  return apiFetch(`${API}/profile`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...hiddenKeyHeader(hiddenId) }, body: JSON.stringify(profile) });
 };
 
 export const getProfile = async () => {
@@ -463,9 +517,23 @@ export const saveTermsTemplate = async (template) => {
 
 // v1.10.86 - a business type rewords the starting "Standard Terms" to the
 // matching ready-made terms, unless the user wrote or changed them.
+// v1.10.89 (#279) - with more than one business the starting terms may be
+// another one's, so they are left alone: the ready-made terms for this type are
+// added (once) and become this business's own.
 export const applyTypeTerms = async (typeId) => {
-  const next = defaultTermsFor(await getTermsTemplates(), typeId);
-  if (next) await saveTermsTemplate(next);
+  const templates = await getTermsTemplates();
+  const others = (await getAllProfilesWithHidden().catch(() => [])).filter((p) => !p.isActive && businessKeyOf(p) !== liveBusiness());
+  if (!others.length) {
+    const next = defaultTermsFor(templates, typeId);
+    if (next) await saveTermsTemplate(next);
+    return;
+  }
+  const preset = termsForType(typeId);
+  const id = await getDefaultTermsId();
+  const now = templates.find((t) => t.id === id) || templates[0];
+  if (!preset || (now && !isStockTerms(now))) return;
+  const tpl = templates.find((t) => t.name === preset.name) || await saveTermsTemplate({ name: preset.name, content: preset.content });
+  await setDefaultTermsId(tpl.id);
 };
 
 export const deleteTermsTemplate = async (id) => {
@@ -589,6 +657,14 @@ export const saveDebitNote = async (note) => {
   return res.id ? { ...note, id: res.id } : note;
 };
 export const deleteDebitNote = async (id) => apiFetch(`${API}/debit-notes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+// ---- v1.10.87 (#194) Saved suppliers (Purchases -> Suppliers) ----
+export const getAllSuppliers = async () => apiFetch(`${API}/suppliers`);
+export const saveSupplier = async (supplier) => {
+  const res = await apiFetch(`${API}/suppliers`, { method: 'POST', body: JSON.stringify(supplier) });
+  return res.id ? { ...supplier, id: res.id } : supplier;
+};
+export const deleteSupplier = async (id) => apiFetch(`${API}/suppliers/${encodeURIComponent(id)}`, { method: 'DELETE' });
 // The next debit note number for a business, DN/26-27/0001 (peek: shown, not used up).
 export const getNextDnNumber = async ({ peek = false, businessKey = '', date = '' } = {}) => {
   const key = encodeURIComponent(dnCounterKey(businessKey));
@@ -624,6 +700,12 @@ export const getAllCashEntries = () => apiFetch(`${API}/cash-book`);
 // Returns the entry as stored (with its id).
 export const saveCashEntry = async (entry) => (await apiFetch(`${API}/cash-book`, { method: 'POST', body: JSON.stringify(entry) })).entry;
 export const deleteCashEntry = (id) => apiFetch(`${API}/cash-book/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+// ---- v1.10.88 (#245) Cash & bank: transfers, owner's money, opening balances ----
+export const getAllTransfers = () => apiFetch(`${API}/transfers`);
+// Returns the entry as stored (with its id).
+export const saveTransfer = async (entry) => (await apiFetch(`${API}/transfers`, { method: 'POST', body: JSON.stringify(entry) })).entry;
+export const deleteTransfer = (id) => apiFetch(`${API}/transfers/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 // ---- v1.10.85 (#175) Bank matching: imported statements and their matches ----
 export const getAllBankStatements = () => apiFetch(`${API}/bank-statements`);
@@ -726,6 +808,27 @@ export const saveBusinessProfile = async (profile) => {
   return profile;
 };
 
+// v1.10.89 (#151) - open another business: the one open now is kept in Your
+// businesses first (it was lost when it had never been saved there), then the
+// other is read fresh, never from a list loaded earlier. `current` is the
+// Settings form (with its copy's id); else what is saved. Returns its details.
+export const switchBusiness = async (bp, current = null) => {
+  const [now, list] = [current || await getProfile(), await getAllProfilesWithHidden()];
+  const open = visibleProfiles(list);
+  const closedHidden = list.some((p) => p.hidden && p.isActive && !openedHidden.has(p.id));
+  let next = open.find((p) => p.id === bp.id) || bp;
+  if (now?.businessName?.trim() && !closedHidden) {
+    const kept = findSameBusiness(open, now);
+    const saved = await saveBusinessProfile({ ...now, id: current?.id || kept?.id });
+    if (saved.id === bp.id) next = saved; // already open: its latest details, not the older copy
+  }
+  const { id: _id, hidden: _hidden, isActive: _active, ...loaded } = next;
+  await saveProfile(loaded);
+  hideCompaniesAgain(bp.id);
+  window.dispatchEvent(new Event('fgsb:profiles-changed'));
+  return loaded;
+};
+
 // v1.10.85 (#125) - companies hidden behind their own PIN. The list from the
 // server marks them `hidden`; they are left out of every company list until
 // their PIN is typed in this window, and hidden again on a switch to another
@@ -767,6 +870,7 @@ const EXPORTABLE_LOCALSTORAGE_KEYS = [
   'gst_regionMode',                  // 'india' | 'international' | 'both'
   'gst_enabledModules',              // map of disabled feature toggles
   'gst_businessType',                // v1.10.83 — business type picked in Settings / first run
+  BIZ_MARK,                          // v1.10.89 — whose business type, features and print style these are
   'gst_offlineMode',                 // v1.10.83 — Offline mode: no automatic internet use
   'gst_menuOrder',                   // v1.10.83 — sidebar order (v1.10.86: with groups)
   'gst_menuClosed',                  // v1.10.86 — sidebar groups that are closed
@@ -814,7 +918,9 @@ const isRestorable = (k) => EXPORTABLE_LOCALSTORAGE_KEYS.includes(k)
 
 const restoreLocalStorage = (map) => {
   if (!map || typeof map !== 'object') return;
-  Object.entries(map).forEach(([k, v]) => {
+  // v1.10.89 (#279) - whose settings they are first, so they are kept as that business's.
+  const entries = Object.entries(map).sort(([a], [b]) => (b === BIZ_MARK) - (a === BIZ_MARK));
+  entries.forEach(([k, v]) => {
     if (!isRestorable(k)) return; // ignore foreign keys — never let a backup smuggle unrelated writes in
     try { localStorage.setItem(k, v); } catch { /* ignore */ }
   });
@@ -934,6 +1040,8 @@ export const exportAllData = async (selection) => {
   const data = { exportedAt: new Date().toISOString(), version, __freegstbill_backup: true };
   if (sel.profile)        data.profile = all.profile;
   if (sel.profiles)       data.profiles = all.profiles;
+  // v1.10.90 (ERR-122) - saved records hold only a picture's address; the pictures travel with them.
+  if (all.pictures && Object.keys(all.pictures).length) data.pictures = all.pictures;
   if (sel.bills)          data.bills = all.bills;
   if (sel.clients)        data.clients = all.clients;
   if (sel.vendors)        data.vendors = all.vendors;
@@ -945,13 +1053,20 @@ export const exportAllData = async (selection) => {
   if (sel.expenses)       data.expenses = all.expenses;
   if (sel.expenses)       data.cashBook = all.cashBook; // v1.10.83 - the cash book travels with expenses
   if (sel.expenses)       data.bankStatements = all.bankStatements; // v1.10.85 (#175) - so do bank statements
+  if (sel.expenses)       data.transfers = all.transfers; // v1.10.88 (#245) - and Cash & bank transfers
   if (sel.recurring)      data.recurring = all.recurring;
   if (sel.receipts)       data.receipts = all.receipts;
   if (sel.purchases)      data.purchases = all.purchases;
   if (sel.purchases)      data.purchaseOrders = all.purchaseOrders; // v1.10.83 (#112) - travel with purchase bills
   if (sel.purchases)      data.debitNotes = all.debitNotes; // v1.10.85 (#168) - so do purchase returns
+  if (sel.purchases)      data.suppliers = all.suppliers; // v1.10.87 (#194) - and saved suppliers
   if (sel.meta)           data.meta = all.meta; // includes regionMode, enabledModules, etc. on server
-  if (sel.localStorage)   data.localStorage = collectLocalStorage();
+  if (sel.localStorage) {
+    // v1.10.89 (#279) - with each business's own settings, kept in the data folder.
+    await flushPrefs();
+    const copies = Object.entries(await readPrefs().catch(() => ({}))).filter(([k]) => isBizCopy(k));
+    data.localStorage = { ...collectLocalStorage(), ...Object.fromEntries(copies) };
+  }
 
   return JSON.stringify(data, null, 2);
 };
@@ -1005,16 +1120,23 @@ export const importData = async (jsonString, selection) => {
   if (sel.expenses && data.expenses)             payload.expenses = data.expenses;
   if (sel.expenses && data.cashBook)             payload.cashBook = data.cashBook;
   if (sel.expenses && data.bankStatements)       payload.bankStatements = data.bankStatements;
+  if (sel.expenses && data.transfers)            payload.transfers = data.transfers;
   if (sel.recurring && data.recurring)           payload.recurring = data.recurring;
   if (sel.receipts && data.receipts)             payload.receipts = data.receipts;
   if (sel.purchases && data.purchases)           payload.purchases = data.purchases;
   if (sel.purchases && data.purchaseOrders)      payload.purchaseOrders = data.purchaseOrders;
   if (sel.purchases && data.debitNotes)          payload.debitNotes = data.debitNotes;
+  if (sel.purchases && data.suppliers)           payload.suppliers = data.suppliers;
   if (sel.meta && data.meta)                     payload.meta = data.meta;
+  if (data.pictures)                             payload.pictures = data.pictures; // v1.10.90 (ERR-122)
 
   const result = await apiFetch(`${API}/import`, { method: 'POST', body: JSON.stringify(payload) });
 
-  if (sel.localStorage && data.localStorage) restoreLocalStorage(data.localStorage);
+  if (sel.localStorage && data.localStorage) {
+    const copies = Object.entries(data.localStorage).filter(([k, v]) => isBizCopy(k) && typeof v === 'string');
+    if (copies.length) await writePrefs(Object.fromEntries(copies)).catch(() => {});
+    restoreLocalStorage(data.localStorage);
+  }
 
   return result;
 };

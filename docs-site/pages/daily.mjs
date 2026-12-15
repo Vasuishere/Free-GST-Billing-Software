@@ -11,23 +11,23 @@ export default [
 <section id="header">
 <h2>At the top</h2>
 <p>The Dashboard is the first screen you see. It lists every invoice of the business selected in the sidebar, with the totals above and the actions on each row. If you run more than one business, <a href="shortcuts.html#switch-business">switch business</a> in the sidebar and the Dashboard shows only that business's invoices straight away. An old invoice that cannot be matched to any business is shown under every business, so nothing is ever hidden.</p>
-<p>The count beside the title (for example <b>42 invoices</b>) is every document of that business: tax invoices, quotations, proformas, challans, credit notes and cancelled invoices too. The buttons on the right (the small ones are icons: point at one to see its name; in a narrow window or on a phone they are in the ${ui('⋯')} button):</p>
+<p>The count beside the title (for example <b>42 invoices</b>) is every document of that business: tax invoices, quotations, proformas, challans, credit notes and cancelled invoices too. The screen's buttons: ${ui('?')} sits beside the title, ${ui('Lock')} at the top right, ${ui('Receive payment')} and ${ui('New Invoice')} at the right end of the Invoices / Cancelled / Trash row above the list, and the others at the top of the <a href="shortcuts.html#gear-menu">gear menu</a>, with their names:</p>
 <table>
   <tr><th>Button</th><th>What it does</th></tr>
   <tr><td>${ui('?')}</td><td>Opens this page in your browser. The small ${ui('?')} next to each card's title on the Dashboard opens the part of this page about that card.</td></tr>
-  <tr><td>${ui('Lock')}</td><td>Locks the app straight away. It shows only when a <a href="settings.html#lock">PIN</a> is set.</td></tr>
-  <tr><td>${ui('Customise')}</td><td>The sliders icon. Choose which parts of the Dashboard show, in what order, and the screen the app opens on. See <a href="#customise">Customise Dashboard</a>.</td></tr>
+  <tr><td>${ui('Lock')}</td><td>Locks the app straight away (or press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd>). It is at the top of every screen, and shows only when a <a href="settings.html#lock">PIN</a> is set.</td></tr>
+  <tr><td>${ui('Customise Dashboard')}</td><td>In the gear menu. Choose which parts of the Dashboard show, in what order, and the screen the app opens on. See <a href="#customise">Customise Dashboard</a>.</td></tr>
   <tr><td>${ui('Import / export CSV')}</td><td>Brings in many invoices from a spreadsheet, or saves all of them to one. See <a href="#csv">Importing and exporting invoices as CSV</a>.</td></tr>
   <tr><td>${ui('Import IRN')}</td><td>Only when <b>E-invoicing (IRN)</b> is on in <a href="settings.html#features">Settings, Features</a>. Reads the file the e-invoice portal gives back and saves each IRN on its invoice. See <a href="#einvoice">E-invoicing from the Dashboard</a>.</td></tr>
   <tr><td>${ui('New Invoice')}</td><td>Starts a blank invoice. See <a href="invoices.html">Making an invoice</a>.</td></tr>
 </table>
-<p>From top to bottom the screen then shows: the welcome note and the Getting started list (new users only), the support card, the red overdue banner (only when something is overdue), the four totals, the low-stock strip (only when a product is running low), and the invoice list with its filters. You can hide any of these and change their order with ${ui('Customise')}.</p>
-<figure><img src="assets/img/app-dashboard.png" alt="The Dashboard: Import / export CSV, Import IRN and New Invoice at the top right, a red banner for two overdue invoices, the Totals for period box, the four total cards in rupees and dollars, the low-stock strip with Make purchase order, and the invoice list with its Invoices, Sales orders, Cancelled and Trash tabs." loading="lazy"><figcaption>The Dashboard with two overdue invoices, the four totals, low stock and the buttons at the top right.</figcaption></figure>
+<p>From top to bottom the screen then shows: the welcome note and the Getting started list (new users only), the support card, the red overdue banner (only when something is overdue), the four totals, the low-stock strip (only when a product is running low), and the invoice list with its filters. You can hide any of these and change their order with ${ui('Customise Dashboard')}.</p>
+<figure><img src="assets/img/app-dashboard.png" alt="The Dashboard: a red banner for two overdue invoices, the Totals for period box, the four total cards in rupees and dollars, the low-stock strip with Make purchase order, and the invoice list with its Invoices, Sales orders, Cancelled and Trash tabs." loading="lazy"><figcaption>The Dashboard with two overdue invoices, the four totals and low stock.</figcaption></figure>
 </section>
 
 <section id="customise">
 <h2>Customise Dashboard</h2>
-<p>${ui('Customise')} (the sliders icon at the top right) opens <b>Customise Dashboard</b>, a list of the parts of this screen: <b>Welcome note and Getting started</b>, <b>Support card</b>, <b>Overdue invoices strip</b>, <b>Totals cards</b>, <b>Low stock strip</b> and <b>Invoice list</b>.</p>
+<p>${ui('Customise Dashboard')} in the <a href="shortcuts.html#gear-menu">gear menu</a> opens a list of the parts of this screen: <b>Welcome note and Getting started</b>, <b>Support card</b>, <b>Overdue invoices strip</b>, <b>Totals cards</b>, <b>Low stock strip</b> and <b>Invoice list</b>.</p>
 <ul>
   <li>Untick a part to hide it; tick it to show it again. A part that has nothing to show (no overdue invoice, nothing low in stock) stays out of the way either way.</li>
   <li>The up and down arrows move a part up or down the screen, for example the invoice list to the top.</li>
@@ -39,7 +39,7 @@ export default [
 
 <section id="welcome-card">
 <h2>The welcome note</h2>
-<p>A new install shows a large note at the top: <b>Thank you for choosing Free GST Billing</b>. It says the app is free for good, your data stays on your own computer and works offline, a new update comes every Saturday, and support is welcome but never needed.</p>
+<p>A new install shows a large note at the top: <b>Thank you for choosing Free GST Billing</b>. It says the app is free for good, your data stays on your own computer and works offline, new features come every month and bug fixes every week, and support is welcome but never needed.</p>
 <table>
   <tr><th>Button</th><th>What it does</th></tr>
   <tr><td>${ui('Support with any amount')}</td><td>Opens <a href="shortcuts.html#support">Support &amp; About</a>, where you can pay any amount by <a href="support.html#upi">UPI</a>. Nothing is charged unless you pay yourself.</td></tr>
@@ -51,21 +51,23 @@ export default [
 
 <section id="getting-started">
 <h2>The Getting started list</h2>
-<p>A new install also shows four things to do before the app is really useful. Each one ticks itself off when it is <b>really done</b> (the app checks what is saved, not whether you opened a screen), and has a button that takes you there. The top right shows how many are done, such as <b>2 of 4 done</b>.</p>
+<p>A new install also shows five things to do before the app is really useful. Each one ticks itself off when it is <b>really done</b> (the app checks what is saved, not whether you opened a screen), and has a button that takes you there. The top right shows how many are done, such as <b>2 of 5 done</b>.</p>
 <table>
   <tr><th>Step</th><th>Done when</th><th>Button</th></tr>
   <tr><td>Add your business details</td><td>A business name is saved</td><td>${ui('Open Settings')}</td></tr>
   <tr><td>Make your first invoice</td><td>Any invoice exists</td><td>${ui('Start')}</td></tr>
   <tr><td>Add your products or services</td><td>At least one product is saved</td><td>${ui('Open')} (opens Products)</td></tr>
   <tr><td>Add bank details or UPI</td><td>A bank account or UPI ID is saved</td><td>${ui('Open Settings')}</td></tr>
+  <tr><td>Set your cash and bank opening balances</td><td>Cash in hand and every bank account have an opening balance (or you click ${ui('Skip')})</td><td>${ui('Open')} (opens <a href="cash-book.html#accounts">Cash &amp; bank, Accounts</a>)</td></tr>
 </table>
 <ol class="steps">
-  <li><strong>Business details</strong>In <a href="settings.html#company-details">Settings, Company details</a>, fill in your business name, address, state and GSTIN (your 15-character GST number). They print on every invoice.</li>
+  <li><strong>Business details</strong>In <a href="settings.html#company-details">Settings, Business details</a>, fill in your business name, address, state and GSTIN (your 15-character GST number). They print on every invoice.</li>
   <li><strong>Products</strong>Add what you sell once, with its HSN code (goods) or SAC code (services) and GST rate. Then you pick it from a list instead of typing it on every invoice. See <a href="products.html#add-product">Adding a product</a>.</li>
   <li><strong>Bank and UPI</strong>Add your bank account or UPI ID in <a href="settings.html#payment-accounts">Settings, Bank accounts and UPI</a>. Invoices then show where to pay, with a UPI QR code the client can scan.</li>
   <li><strong>First invoice</strong>Pick the client, add the items, and the GST is worked out for you. See <a href="first-invoice.html">Your first invoice</a>.</li>
 </ol>
-<p>The list disappears by itself once all four are done. ${ui('✕')} at the top right hides it for good on this computer even if steps are left. <b>Read the 5-minute guide</b> at the bottom opens this documentation in your browser.</p>
+<p>The opening balances step shows only when Cash &amp; bank is on. ${ui('Skip')} beside it hides that step for good, for a business that does not need it.</p>
+<p>The list disappears by itself once all of them are done. ${ui('✕')} at the top right hides it for good on this computer even if steps are left. <b>Read the 5-minute guide</b> at the bottom opens this documentation in your browser.</p>
 <figure><img src="${img('getting-started.png')}" alt="The Getting started list with three of four steps done"></figure>
 <div class="note tip"><strong>Something wrong?</strong>
 <p>A step stays unticked after you did it? Make sure you clicked ${ui('Save')} in Settings (see <a href="settings.html#save-bar">Saving your changes</a>), then come back to the Dashboard: the list is checked again each time the Dashboard opens. The bank step needs an account number or a UPI ID, not only a bank name.</p></div>
@@ -73,19 +75,20 @@ export default [
 
 <section id="support-card">
 <h2>The support card</h2>
-<p>Once the business has 10 or more documents, and the Getting started list is finished or hidden, a small card at the top shows how many invoices you have made with the app, a different short line each day about how the app is kept free, and, when the computer is online, how much users have given so far (with a progress bar when there is a goal).</p>
+<p>It shows once a week, on one day, then stays away for 7 days. Once the business has 10 or more documents, and the Getting started list is finished or hidden, a small card at the top shows how many invoices you have made with the app, a different short line each week about how the app is kept free, and, when the computer is online, how much users have given so far (with a progress bar when there is a goal).</p>
 <table>
   <tr><th>Button</th><th>What it does</th></tr>
   <tr><td>${ui('Support with UPI')}</td><td>Opens <a href="shortcuts.html#support">Support &amp; About</a>, and hides the card for the rest of the day.</td></tr>
-  <tr><td>${ui('Not today')}</td><td>Hides it until tomorrow.</td></tr>
-  <tr><td>${ui('Hide for 7 days')}</td><td>Hides it for a week.</td></tr>
+  <tr><td>${ui('Not now')}</td><td>Hides it for the rest of the day; it comes back next week.</td></tr>
+  <tr><td>${ui('Hide for 30 days')}</td><td>Hides it for a month.</td></tr>
 </table>
+<p><b>After a big moment.</b> Right after your first GSTR-1 file (JSON or Excel) is downloaded, your 100th invoice (tax invoices and bills of supply, not cancelled), a backup is restored, or the books are closed for a period, the card shows a one-time thank-you instead, with ${ui('Support with any amount')} (opens Support &amp; About), ${ui('Share on WhatsApp')} and ${ui('Not now')}. Each of these shows only once, and on that day it is the only support card. On a morning the weekly <a href="#star-banner">star or support window</a> shows, both cards wait for the next day.</p>
 <p>It never blocks your work, is never a pop-up, and is never printed on an invoice. It is remembered per browser, so a different browser or computer may show it again.</p>
 </section>
 
 <section id="star-banner">
-<h3>The "star on GitHub" line</h3>
-<p>A few days after you start using the app, a slim blue line may appear at the top of most screens: <b>Finding Free GST Billing useful? A star on GitHub helps other businesses find it.</b> ${ui('Star on GitHub')} opens the app's GitHub page (a free account is needed to give a star) and hides the line for good. ${ui('Already starred')} also hides it for good. ${ui('✕')} hides it for 30 days. It is never shown on the new invoice screen.</p>
+<h3>The weekly "star or support" window</h3>
+<p>Once a week, the first time you open the app in the morning (5 am to noon), a small window asks: <b>Enjoying Free GST Billing?</b> A star on GitHub or any amount by UPI keeps it free for every business. ${ui('⭐ Star on GitHub')} opens the app's GitHub page (a free account is needed to give a star), ${ui('Support with UPI')} opens <a href="support.html">Support &amp; About</a>, ${ui('Share on WhatsApp')} opens WhatsApp with a short message about the app, ${ui('Already did ✓')} stops the star part (a support-only note then comes once a month), and ${ui('Later')} (or Esc, or a click outside) closes it until next week. If you do not open the app on a morning that week, it waits for the next morning you do. It never shows on the first day you use the app, over another window or the PIN screen, or on a paired phone, and on a day it shows the Dashboard's support card waits for the next day.</p>
 </section>
 
 <section id="overdue">
@@ -103,13 +106,13 @@ export default [
 
 <section id="remind-all">
 <h3>Send Payment Reminders</h3>
-<p>${ui('Remind All')} on the red banner opens this window. It lists every overdue invoice on its own line: the client, the invoice number, the balance still owed in red (or <b>Overpaid ₹…</b> in blue if the client paid too much), and the client's phone number when one is saved.</p>
+<p>${ui('Remind All')} on the red banner opens this window. A client with several overdue invoices gets <b>one</b> message listing them all, not one message per invoice. The window shows one client at a time: <b>Client 1 of 4</b>, their name and phone, the total they owe, and the message.</p>
 <ol class="steps">
-  <li><strong>Pick a client</strong>Click ${ui('Remind')} on their line.</li>
-  <li><strong>WhatsApp opens</strong>In a new tab, with the client's chat and a polite message already written, such as "Hi Sharma Traders, this is a gentle reminder that Invoice INV/0012 for ₹11,800 was due on 5/9/2026. Kindly arrange the payment at your earliest convenience. Thank you! - Your Business".</li>
-  <li><strong>Send it</strong>Check the message and press send in WhatsApp. Come back to the app tab and click ${ui('Remind')} for the next client.</li>
+  <li><strong>Check the message</strong>For example: "Hi Sharma Traders, this is a gentle reminder that a balance of ₹18,500 is pending with us: - Invoice INV/0012: ₹11,800 (due 12 days ago) - Invoice INV/0019: ₹6,700 ... Thank you! - Your Business". The oldest invoice comes first; more than five are summed up as "and 2 more".</li>
+  <li><strong>Send it</strong>Click ${ui('Send on WhatsApp')}. WhatsApp opens in a new tab with the client's chat and the message written. Press send there.</li>
+  <li><strong>Next client</strong>Come back to the app tab and click ${ui('Next')}. On the last client there is no Next; click ${ui('Close')}.</li>
 </ol>
-<p>The message suits the situation: if part is paid, it asks for the <b>balance</b> and mentions the invoice total; if the due date has passed, it gives the due date. An invoice with nothing left to pay is not sent a reminder (you see "This invoice has no outstanding balance — no reminder to send"). ${ui('Close')} closes the window.</p>
+<p>To remind only some invoices, tick them in the list and click ${ui('Send reminders')} in the blue bar (see <a href="#bulk">Ticking several invoices</a>): the same window opens with those invoices, grouped by client. Invoices with nothing left to pay, quotations and challans are left out. An invoice in another currency (an export in US dollars, say) goes in its own message in that currency.</p>
 <p>The phone number comes from the invoice, or else from the saved client with the same name in <a href="clients.html#client-form">Clients</a>. If there is none, WhatsApp opens without a contact and you choose the chat yourself.</p>
 <div class="note tip"><strong>Something wrong?</strong>
 <p>WhatsApp says the phone number is invalid? Save the client's phone with the country code, such as <code>+91 98765 43210</code> or <code>919876543210</code>. Nothing opens? Your browser blocked the new tab: allow pop-ups for the app (see <a href="troubleshooting.html#print-blocked">Print does nothing</a>, step 1). On a computer, WhatsApp Web or WhatsApp Desktop must be logged in.</p></div>
@@ -124,7 +127,7 @@ export default [
   <li>Quotations, proforma estimates and delivery challans are <b>left out</b>: they are not sales yet.</li>
   <li>Cancelled invoices are <b>left out</b>.</li>
 </ul>
-<p>The totals are for <b>all years</b> together until you choose a period in <b>Totals for</b>, next to the Dashboard title and the number of invoices at the top: <b>This month</b>, <b>Last month</b>, <b>Choose a month…</b> (pick any month), or a financial year (April to March). An invoice counts in the period of its invoice date, and the choice is remembered in this browser. The cards do not follow the filters on the invoice list. For a quarter, or the full figures, use <a href="reports.html">Reports</a> or <a href="gst-returns.html">GST Returns</a>. Sales in a foreign currency get a line of their own on each card (for example ₹4,25,000 and \$1,200), never added to rupees. A card shows <b>—</b> when there are no sales yet.</p>
+<p>The totals are for <b>all years</b> together until you choose a period in <b>Totals for</b>, next to the Dashboard title and the number of invoices at the top: <b>Today</b> or <b>Yesterday</b> (one day: the invoices dated that day), <b>This month</b>, <b>Last month</b>, <b>Choose a month…</b> (pick any month), or a financial year (April to March). An invoice counts in the period of its invoice date, and the choice is remembered in this browser. The cards do not follow the filters on the invoice list. For a quarter, or the full figures, use <a href="reports.html">Reports</a> or <a href="gst-returns.html">GST Returns</a>. Sales in a foreign currency get a line of their own on each card (for example ₹4,25,000 and \$1,200), never added to rupees. A card shows <b>—</b> when there are no sales yet.</p>
 </section>
 
 <section id="total-invoiced">
@@ -209,6 +212,33 @@ export default [
 </table>
 <p>When a credit note against the invoice is already made, the card says so, such as <b>Credit note CN/2026-27/0001 already made</b>, with a button to open it, so the same return is not entered twice.</p>
 <p>After you press Enter the search text stays selected, so the next scan replaces it. Invoices from a <a href="#csv">Flipkart orders report</a>, or any import with order ID and AWB columns, carry these codes; for your own invoices, type the order ID and AWB in the invoice's <a href="invoices.html#order-details">order details</a>. The card shows only for an exact code of one invoice; part of a code, or a code on several invoices, just filters the list as usual. Stock comes back only for items picked from your products (or imported with <b>Take sold quantities out of product stock</b> ticked).</p>
+<p>Sell online? Turn on <a href="#returns-and-rto">Online orders: returns and RTO</a>: the button becomes ${ui('RTO / return')} and asks what came back and in what condition.</p>
+</section>
+
+<section id="returns-and-rto">
+<h2>Online orders: returns and RTO</h2>
+<p>For Amazon, Flipkart, Meesho and courier orders. It is off to start: turn on <b>Online orders: returns and RTO</b> in <a href="settings.html#features-inside-screens">Settings → Features</a> (under Invoice screen) and save. Turned off, nothing of it shows; returns already entered stay saved as the credit notes they are.</p>
+<h3>Recording a returned parcel</h3>
+<ol>
+  <li><strong>Find the invoice</strong>Scan the parcel's label, or type its order ID or AWB, in the Invoices search, as in <a href="#scan-a-return">Scan a return</a>. The card shows the invoice.</li>
+  <li><strong>Click ${ui('RTO / return')}</strong>The Return window opens. Choose <b>RTO</b> (the courier could not deliver it and brought it back) or <b>Customer return</b> (the customer received it and sent it back).</li>
+  <li><strong>Say what came back</strong>For each item: how many came back (it starts at all that is left; 0 for an item that did not come back) and its <b>Condition</b>: Good, Damaged, Wrong item, Used, Missing or Lost. You cannot enter more than was sold, less what earlier credit notes against this invoice already returned (the <b>Sold</b> column shows both).</li>
+  <li><strong>Click ${ui('Make credit note')}</strong>The credit note opens on the invoice screen, filled in and linked to the invoice (Original Invoice Reference). Check it and ${ui('Save')}. It is an ordinary credit note: its GST comes off your sales and GSTR-1 as always, only <b>Good</b> items go back into stock, and nothing is entered in Purchases.</li>
+</ol>
+<p>A rupee discount on a line or on the whole bill is cut down in proportion for a part return. While some items are still left to return, the card keeps the ${ui('RTO / return')} button beside the credit note already made, so a second parcel of the same order can be entered later.</p>
+<h3>The Returns tab</h3>
+<p>A <b>Returns</b> tab beside Invoices on the Dashboard lists every RTO and customer return. Pick the period (by credit note date), <b>RTO and customer returns</b> or one of them, and a claim status. The boxes at the top show, for the period:</p>
+<table>
+  <tr><th>Box</th><th>What it is</th></tr>
+  <tr><td>RTOs, Customer returns</td><td>How many, and their credit note value (GST included).</td></tr>
+  <tr><td>Not Good</td><td>The value of items that came back damaged, wrong, used, missing or lost: they did not go back into stock.</td></tr>
+  <tr><td>Claims received</td><td>Money the marketplace or courier paid on claims.</td></tr>
+  <tr><td>Loss</td><td>Not Good less Claims received.</td></tr>
+  <tr><td>Open claims</td><td>Claims to be filed, filed with no answer yet, or approved but not fully paid.</td></tr>
+</table>
+<p>Each row has ${ui('Open')} (the credit note) and ${ui('Claim')}. Under the list, <b>By product</b>, <b>By marketplace / courier</b> (the invoice's <b>Dispatched Through</b>, such as Flipkart for an imported Flipkart order) and <b>Open claims</b> (oldest first, with the days pending) open with a click. Every table has ${ui('Print / PDF')}, ${ui('Excel')} and ${ui('CSV')}.</p>
+<h3>Claims</h3>
+<p>A return with any item not in Good condition needs a claim; it starts as <b>To be filed</b>. ${ui('Claim')} opens the claim: <b>Status</b> (To be filed, Filed, Approved, Rejected), <b>Marketplace / courier</b>, <b>Ticket ID</b>, <b>Claim amount</b> (it starts at the Not Good value), <b>Amount received</b>, <b>Filed on</b>, <b>Settled on</b> and a <b>Note</b> for the packing or unboxing video link and photos. Days pending count from Filed on, or from the credit note's date until it is filed; over 30 days shows in red. Saving a claim never changes the credit note, its GST or the stock, and works in a closed period too.</p>
 </section>
 
 <section id="columns">
@@ -255,9 +285,9 @@ export default [
 <p>When a client pays you, by UPI, bank transfer, cash or cheque, record it against the invoice. The status then changes for you, a receipt is made, and the payment appears in <a href="receipts.html#receipt-list">Receipts</a>, the client's <a href="clients.html#ledger">account</a> and <a href="reports.html#outstanding">Outstanding</a>.</p>
 <ol class="steps">
   <li><strong>Open it</strong>Click the green ${ui('₹')} button on the invoice's row. The <b>Record Payment</b> window opens. Its top line shows the invoice number, the <b>Total</b>, what is <b>Paid</b> so far, and the <b>Balance</b> (in red while something is owed, green when nothing is).</li>
-  <li><strong>Amount Received</strong>Type the amount received. The box shows the balance as a hint; for a full payment, type that amount.</li>
+  <li><strong>Amount Received</strong>It starts filled with the balance still owed. For a part payment, type what was actually received. ${ui('Full')} beside it puts the balance back.</li>
   <li><strong>Payment Date</strong>Today to start. Change it if the money came on another day.</li>
-  <li><strong>Payment Mode</strong>Bank Transfer (to start), UPI, Cash, Cheque, Card or Other.</li>
+  <li><strong>Payment Mode</strong>Bank Transfer, UPI, Cash, Cheque, Card or Other. It starts on the mode of the last payment you recorded (on any screen), so you rarely need to change it.</li>
   <li><strong>Note (optional)</strong>The UTR or UPI transaction ID, the cheque number, or anything that helps you match it later.</li>
   <li><strong>Record it</strong>Click ${ui('Record Payment')}. You see "Payment of ₹… recorded", the status becomes Partial or Paid, and the <a href="#receipt">payment receipt</a> opens, ready to print.</li>
 </ol>
@@ -267,7 +297,7 @@ export default [
 <p><b>Cancelled invoice.</b> A cancelled invoice cannot take a payment: you see "This invoice is cancelled. Change its status back before recording a payment." Undo the cancel first. On a cancelled or converted document that already has payments, the ${ui('₹')} button is called <b>Payment history</b> and opens the same window so you can see, reprint or fix them.</p>
 <figure><img src="assets/img/app-payment.png" alt="Recording the rest of a part-paid invoice. The earlier payment is under Payment History." loading="lazy"><figcaption>Recording the rest of a part-paid invoice. The earlier payment is under Payment History.</figcaption></figure>
 <div class="note tip"><strong>Something wrong?</strong>
-<p>"Enter a positive payment amount": the amount is empty, zero or not a number. A message "Reconciled 1 orphaned payment…" when the Dashboard opens means a receipt saved earlier had lost its link to the invoice; the app put the payment back on the invoice for you, and nothing else is needed. To record one payment that covers several invoices, record it on each invoice for its share.</p></div>
+<p>"Enter a positive payment amount": the amount is empty, zero or not a number. A message "Reconciled 1 orphaned payment…" when the Dashboard opens means a receipt saved earlier had lost its link to the invoice; the app put the payment back on the invoice for you, and nothing else is needed. To record one payment that covers several invoices, use ${ui('Receive payment')} at the top of the Dashboard: it opens a <a href="receipts.html#new-receipt">payment receipt</a> right here, where <a href="receipts.html#settle-oldest">Settle oldest first</a> shares one amount over the client's unpaid invoices, oldest first.</p></div>
 </section>
 
 <section id="payment-foreign">
@@ -292,10 +322,10 @@ export default [
   <li><strong>Tick it</strong>Tick <b>Client deducted TDS</b>. A section list and a rate box appear.</li>
   <li><strong>Section and rate</strong>Pick the section the client used (it is on their payment advice or TDS certificate). The usual rate fills in; type another if needed. The line below shows the TDS amount and what the client now owes in all.</li>
   <li><strong>Amount Received</strong>Type what actually reached your bank. Or leave it empty to record only the TDS, if you already recorded the payment.</li>
-  <li><strong>Record it</strong>Click ${ui('Record Payment')}. The TDS is saved on the invoice (as if you had ticked TDS under Customize), so it is owed only its Net Receivable, and it appears in <a href="reports.html#tds-by-clients">Reports, TDS &amp; TCS</a> for checking against your Form 26AS.</li>
+  <li><strong>Record it</strong>Click ${ui('Record Payment')}. The TDS is saved on the invoice (as if you had ticked TDS under Customise), so it is owed only its Net Receivable, and it appears in <a href="reports.html#tds-by-clients">Reports, TDS &amp; TCS</a> for checking against your Form 26AS.</li>
 </ol>
 <p><b>Example.</b> Invoice ₹1,18,000 (₹1,00,000 + 18% GST). The client pays ₹1,08,000 and deducts ₹10,000 TDS under 393(1) Sl. 6(iii) (194J before April 2026). Tick <b>Client deducted TDS</b>, pick 194J at 10%, type 1,08,000 and record it: the invoice is Paid.</p>
-<p>To change or remove the TDS later, open the invoice and change TDS under ${ui('Customize')}.</p>
+<p>To change or remove the TDS later, open the invoice and change TDS under ${ui('Customise')}.</p>
 <p>The TDS you record here stays as recorded. Opening the invoice later and saving it again no longer works it out afresh (for 194Q the ₹50 lakh threshold could turn it into zero). If you change the TDS section or rate on the invoice, it is worked out again from the new rate.</p>
 </section>
 
@@ -341,10 +371,11 @@ export default [
   <tr><td>${ui('₹')} Payment</td><td>Record a payment. See <a href="#payments">Recording a payment</a>.</td></tr>
   <tr><td>Undo cancel (curved arrow)</td><td>Only on a cancelled invoice. See <a href="#cancel">Cancelling an invoice</a>.</td></tr>
   <tr><td>Convert to Tax Invoice</td><td>Quotations, proformas and delivery challans only, until they have been converted. See <a href="invoices.html#proforma-to-invoice">Turning a quote into an invoice</a>.</td></tr>
+  <tr><td>${ui('⋯')} Download PDF</td><td>Saves this invoice as a PDF named after its type and number, on its own paper size, without opening it.</td></tr>
   <tr><td>${ui('⋯')} Duplicate</td><td>A new invoice with the same client and items, a new number and today's date. It starts Unpaid, with no payments. Handy for a client you bill the same things every month.</td></tr>
   <tr><td>${ui('⋯')} Print</td><td>Prints the invoice straight away: it opens for a moment, the print window appears, the print count goes up by one, and you are back on the Dashboard.</td></tr>
   <tr><td>${ui('⋯')} WhatsApp</td><td>Sends the invoice to the client. See <a href="#share">Sending an invoice by WhatsApp or email</a>.</td></tr>
-  <tr><td>${ui('⋯')} Send reminder</td><td>Shown only on tax invoices, bills of supply and composition bills while money is still owed (never on quotations, proformas, challans or credit notes). Opens WhatsApp with a payment reminder suited to the situation, as in <a href="#remind-all">Send Payment Reminders</a>. On a part-paid invoice it is called <b>Reminder (partial pending)</b> and asks for the balance.</td></tr>
+  <tr><td>${ui('⋯')} Send reminder</td><td>Shown only on tax invoices, bills of supply and composition bills while money is still owed (never on quotations, proformas, challans or credit notes). Opens WhatsApp with a payment reminder suited to the situation, as in <a href="#remind-all">Send Payment Reminders</a>. On a part-paid invoice it is called <b>Reminder (partial pending)</b> and asks for the balance. If the client owes on other invoices too, the reminder also gives the total due.</td></tr>
   <tr><td>${ui('⋯')} Email</td><td>Opens your email program with the invoice details. See <a href="#share">Sending an invoice by WhatsApp or email</a>.</td></tr>
   <tr><td>${ui('⋯')} Cancel invoice</td><td>See <a href="#cancel">Cancelling an invoice</a>.</td></tr>
 </table>
@@ -376,7 +407,7 @@ export default [
 
 <section id="share">
 <h2>Sending an invoice by WhatsApp or email</h2>
-<p><b>WhatsApp</b> (in the ${ui('⋯')} menu) sends a message with the invoice number, date and due date, client, total, what is paid or still due (or "FULLY PAID"), the status, and your business name.</p>
+<p><b>WhatsApp</b> (in the ${ui('⋯')} menu) sends a message with the invoice number, date and due date, client, total, what is paid or still due (or "FULLY PAID"), the status, and your business name. If the client still owes you on other invoices too (or an opening balance), one more line gives the total due, such as <b>Total due from you: ₹15,800 (this invoice ₹11,800 + earlier ₹4,000)</b>. Only their unpaid invoices with this business in the same currency count.</p>
 <ul>
   <li><b>On a phone or tablet</b> (Chrome or Safari): the app makes the PDF and opens your phone's share menu with it attached. Pick WhatsApp and the client.</li>
   <li><b>On a computer</b>: the app copies the PDF to the clipboard and opens the client's chat in a new tab with the message, using the phone number saved for them. Press <b>Ctrl+V</b> (Mac: <b>Cmd+V</b>) in the chat to attach the PDF, then Send. If no number is saved, choose the contact in WhatsApp yourself first. If the PDF could not be copied, it is downloaded instead: drag it into the chat.</li>
@@ -456,8 +487,10 @@ export default [
 <p>Tick the box at the start of each row, or the box in the header to tick every row in the list as filtered. For a set of dates, such as one month, fill in <b>From</b> and <b>To</b> under ${ui('Dates & more')} first, then tick the header box. A blue bar appears above the list with how many are ticked, such as <b>3 selected</b>, and these buttons:</p>
 <table>
   <tr><th>Button</th><th>What it does</th></tr>
-  <tr><td>${ui('Mark paid')}, ${ui('Mark unpaid')}, ${ui('Mark overdue')}</td><td>Change them all, after asking. Mark paid records a payment for each balance (note "Marked paid (bulk)"); Mark unpaid takes such payments back, as the <a href="#status">status dropdown</a> does. Only tax invoices, bills of supply and composition bills change; ticked quotations or challans are left alone. Marking a cancelled invoice as anything brings it back and takes its stock out again.</td></tr>
+  <tr><td>${ui('Mark paid')}, ${ui('Mark unpaid')}, ${ui('Mark overdue')}</td><td>Change them all, after asking. Mark paid records a payment for each balance (note "Marked paid (bulk)"), and its question also asks how they were paid (the last mode you used is chosen; Cash also goes into the Cash book), so there is one question, not two. Mark unpaid takes such payments back, as the <a href="#status">status dropdown</a> does. Only tax invoices, bills of supply and composition bills change; ticked quotations or challans are left alone. Marking a cancelled invoice as anything brings it back and takes its stock out again.</td></tr>
+  <tr><td>${ui('Send reminders')}</td><td>A WhatsApp payment reminder for the ticked invoices, one message per client, a client at a time. See <a href="#remind-all">Send Payment Reminders</a>.</td></tr>
   <tr><td>${ui('Export JSON')}</td><td>Saves the ticked invoices to one file, such as <code>freegstbill-bills-3-2026-10-31.json</code>, which can be brought back with <a href="backup.html#export-import">Import</a> in Settings, Backup.</td></tr>
+  <tr><td>${ui('Download PDF')}</td><td>Shown when one invoice is ticked: saves that invoice as a PDF. With two or more ticked, the next two buttons show instead.</td></tr>
   <tr><td>${ui('One merged PDF')}</td><td>Combines the ticked invoices into one PDF, one invoice per page, useful for your CA or for filing. Works like the <a href="#quick-print">Print menu</a>.</td></tr>
   <tr><td>${ui('Separate PDFs (ZIP)')}</td><td>One PDF file per ticked invoice, named by its invoice number (such as <code>INV-0012.pdf</code>), downloaded together in one ZIP, such as <code>invoices-26-2026-10-31.zip</code>. Open the ZIP to get the files.</td></tr>
   <tr><td>${ui('E-invoice JSON')}</td><td>Only when e-invoicing is on. One file with the ticked invoices, to upload on the e-invoice portal. See <a href="#einvoice">E-invoicing from the Dashboard</a>.</td></tr>

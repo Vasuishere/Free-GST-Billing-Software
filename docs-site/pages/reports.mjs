@@ -14,6 +14,7 @@ export default [
 <p>Open ${ui('Reports')} from the sidebar. A row of buttons at the top picks the report; the one you are on is filled in blue. The small ${ui('?')} at the end of that row opens the part of this guide for the report you are looking at.</p>
 <div class="table-wrap"><table>
   <tr><th>Tab</th><th>What it answers</th><th>Period</th></tr>
+  <tr><td>${ui('Overview')}</td><td>How is the business doing? Sales, money in and out, profit, GST, who owes you and what sells, on one page with charts.</td><td>The period you choose on the tab</td></tr>
   <tr><td>${ui('Profit & Loss')}</td><td>Did I make money? Sales minus expenses, without GST, and month by month.</td><td>The period you choose</td></tr>
   <tr><td>${ui('Outstanding & Aging')}</td><td>Who owes me money today, on which invoice, and how late is it?</td><td>Every unpaid invoice, any date</td></tr>
   <tr><td>${ui('Party Outstanding')}</td><td>The same money owed, one row per party and one column per month, the way Tally shows it.</td><td>A financial or calendar year</td></tr>
@@ -21,9 +22,12 @@ export default [
   <tr><td>${ui('Product Performance')}</td><td>What sells most, by money and by quantity?</td><td>The period you choose</td></tr>
   <tr><td>${ui('Stock')}</td><td>How much of each product did I have at the end of a month, and what was it worth?</td><td>The month you choose</td></tr>
   <tr><td>${ui('TDS & TCS')}</td><td>Which clients deducted TDS from my sales, have their certificates come, what TCS did I collect, and what TDS did I deduct from suppliers?</td><td>A financial year, a quarter or your own dates</td></tr>
+  <tr><td>${ui('Cash flow')}</td><td>Where did my money come from and go, in cash and in each bank account?</td><td>The dates you choose on the tab</td></tr>
+  <tr><td>${ui('Balance sheet')}</td><td>What does the business own and owe on a date, and what is the owner's capital?</td><td>The date you choose</td></tr>
+  <tr><td>${ui('Check my books')}</td><td>What should I fix in my books? Missing HSN codes, client states, opening balances and more, each with a button to fix it. See <a href="#check-my-books">Check my books</a>.</td><td>Everything up to today</td></tr>
   <tr><td>${ui('By cost centre')}</td><td>What did each branch, site or project sell, spend and earn? Shows only when cost centres are turned on.</td><td>The period you choose</td></tr>
 </table></div>
-<p>Reports always open on Profit &amp; Loss. Which tab you were on is not remembered after you leave the screen.</p>
+<p>Reports always open on Overview. Which tab you were on is not remembered after you leave the screen.</p>
 </section>
 
 <section id="included">
@@ -34,7 +38,7 @@ export default [
   <li><b>Subtracted:</b> credit notes (goods returned or a discount given after the sale) reduce the sales of the period they are dated in.</li>
   <li><b>Left out:</b> proforma invoices and estimates (a quote is not a sale), delivery challans (goods moved, not sold) and cancelled invoices.</li>
 </ul>
-<p>Purchase bills are not part of these reports, except <a href="#cost-centres">By cost centre</a>; they are in <a href="income-tax.html#itr-summary">Income Tax, ITR Summary</a> and the <a href="purchases.html#export">purchase register</a>. Expenses are counted in Profit &amp; Loss and By cost centre.</p>
+<p>Purchase bills are not part of these reports, except <a href="#overview">Overview</a> and <a href="#cost-centres">By cost centre</a>; they are in <a href="income-tax.html#itr-summary">Income Tax, ITR Summary</a> and the <a href="purchases.html#export">purchase register</a>. Expenses are counted in Profit &amp; Loss and By cost centre.</p>
 <p>Two exceptions to "this business only":</p>
 <ul>
   <li><b>Stock</b> covers every business, because products and stock are shared by all your businesses.</li>
@@ -72,6 +76,85 @@ export default [
 <div class="note tip"><strong>Something wrong?</strong><p><b>"Nothing to export"</b>: the table is empty for that period; choose another period. <b>"Allow pop-ups for this page to print the report"</b>: the browser blocked the print window; allow pop-ups for the app and click again (see <a href="troubleshooting.html#print-blocked">Print does nothing</a>). Excel shows odd characters in a CSV: use the ${ui('Excel')} button instead.</p></div>
 </section>
 
+<section id="overview">
+<h2>Overview</h2>
+<p>The whole business on one page: eight cards and a set of charts. It covers the business selected at the top of the sidebar and follows the same rules as the other tabs: credit notes take off sales; quotations, proformas, challans and cancelled invoices never count; an invoice in another currency is counted in rupees at the exchange rate saved on it (one with no rate is left out, and a warning says how many).</p>
+<div class="table-wrap"><table>
+  <tr><th>At the top</th><th>What it does</th></tr>
+  <tr><td><b>This month</b>, <b>This quarter</b>, <b>Financial year</b>, <b>Custom</b></td><td>The period. It starts on the current financial year. A quarter is April-June, July-September, October-December or January-March. Custom shows two dates.</td></tr>
+  <tr><td><b>Compare with last year (same months)</b></td><td>Adds ▲ or ▼ and the % change to the cards, against the same dates a year earlier. Green is good news (sales up, expenses down), red is not.</td></tr>
+  <tr><td>${ui('Print / PDF')}</td><td>Prints the Overview alone. Choose <b>Save as PDF</b> as the printer to keep a PDF.</td></tr>
+</table></div>
+<p>The cards (click one to open its list):</p>
+<div class="table-wrap"><table>
+  <tr><th>Card</th><th>What it is</th></tr>
+  <tr><td><b>Sales (before tax)</b></td><td>Sales without GST and TCS, as in Profit &amp; Loss. Opens the invoices of the period.</td></tr>
+  <tr><td><b>Received</b></td><td>Payments recorded on invoices in the period, plus receipts against no invoice (an advance). A refund on a credit note takes off.</td></tr>
+  <tr><td><b>Purchases (before GST)</b></td><td>Purchase bills dated in the period, without GST.</td></tr>
+  <tr><td><b>Expenses (before GST)</b></td><td>Expenses dated in the period, without GST.</td></tr>
+  <tr><td><b>Profit</b></td><td>The same figure as Net Profit in Profit &amp; Loss: sales less the cost of the goods sold, less expenses.</td></tr>
+  <tr><td><b>GST to pay</b></td><td>GST on sales less input tax credit for the latest month of the period, worked out as GSTR-3B does. Check the exact figure in GST returns before you pay.</td></tr>
+  <tr><td><b>To receive</b></td><td>What clients owe today, the number of invoices and how many are past their due date. Not tied to the period.</td></tr>
+  <tr><td><b>To pay suppliers</b></td><td>What is still to pay on purchase bills today, less goods sent back, and the number of bills.</td></tr>
+</table></div>
+</section>
+
+<section id="overview-money">
+<h3>Money in vs money out</h3>
+<p>For each month of the period (12 at most), a green bar for money received and a red bar for money paid out: payments to suppliers and expenses paid. The line under each month says what was <b>left</b>. Click a month to see its invoices on the Dashboard.</p>
+</section>
+
+<section id="overview-trend">
+<h3>Sales trend</h3>
+<p>Sales before tax for each month (blue line) against the same months last year (dashed grey line). Click a month name to see its invoices.</p>
+</section>
+
+<section id="overview-owed">
+<h3>What clients owe, by age</h3>
+<p>Unpaid invoices grouped as on <a href="#outstanding">Outstanding &amp; Aging</a>: 0-30, 31-60, 61-90 and over 90 days past the due date, with the amount and number of invoices. Click a row to open that tab, or the overdue line to see the overdue invoices. <b>Clients pay in N days on average</b> counts from the invoice date to the last payment, over the invoices of the period that are fully paid. <b>Most owed</b> is the client who owes the most today.</p>
+</section>
+
+<section id="overview-clients">
+<h3>Top 10 clients by sales</h3>
+<p>Your ten biggest clients in the period by sales before tax, with the number of invoices.</p>
+</section>
+
+<section id="overview-products">
+<h3>Top products, not selling and low stock</h3>
+<p>The five best-selling products by sales before tax, with the profit (sales less quantity x Purchase price) and margin. "Profit unknown" means a product has no Purchase price on the Products page. <b>Not selling</b> lists products with stock that have not sold in 90 days, the longest first. <b>Low stock</b> uses the level set for the low-stock alert. Click a row to open Product Performance or Stock.</p>
+</section>
+
+<section id="overview-gst">
+<h3>GST by month</h3>
+<p>GST collected on sales (purple) and input tax credit from purchase bills and expenses (green) for each month, and the GST to <b>pay</b> after the credit under each month. A credit note takes its GST off; goods sent back to a supplier take their credit back. Click a month to see its invoices.</p>
+</section>
+
+<section id="overview-modes">
+<h3>How you were paid</h3>
+<p>The share of the money received in the period by mode: UPI, bank, cash, card, cheque and other.</p>
+</section>
+
+<section id="overview-expenses">
+<h3>Expenses by category</h3>
+<p>Expenses before GST for each category, the largest first.</p>
+</section>
+
+<section id="overview-days">
+<h3>Busiest days</h3>
+<p>The share of the period's invoices made on each day of the week.</p>
+</section>
+
+<section id="overview-states">
+<h3>Sales by state</h3>
+<p>Sales before tax by place of supply. A client abroad shows under their country.</p>
+</section>
+
+<section id="overview-suppliers">
+<h3>Purchases by supplier</h3>
+<p>Purchase bills before GST for each supplier, the largest first.</p>
+<div class="note tip"><strong>Something wrong?</strong><p>Everything is 0: check the period and the business at the top of the sidebar. A new business shows "Make your first invoice to see your business here" until it has an invoice. Received looks low: a payment counts on the date it was received, not the invoice date.</p></div>
+</section>
+
 <section id="profit-loss">
 <h2>Profit &amp; Loss</h2>
 <p>Did the business make money in the period? Choose the period in the box at the top (see <a href="#period">Choosing the period</a>). If you bill in more than one currency, a <b>Currency</b> choice appears, since different currencies are never added together.</p>
@@ -90,18 +173,18 @@ export default [
 
 <section id="pl-statement">
 <h3>Profit &amp; Loss Statement</h3>
-<p>The card below the four figures sets the sum out line by line, the way an accountant would:</p>
+<p>The card below the four figures sets the sum out line by line, the way an accountant would, in three groups (<b>Income</b>, <b>Cost of sales</b>, <b>Expenses</b>), each ending in a shaded subtotal. The result is a coloured band: green for a profit, red for a loss, with the margin beside it. A <b>How it is worked out</b> box next to it explains the sums and shows any warning, such as items sold with no purchase price or invoices with no exchange rate. A line that comes to nothing shows as ₹0.00.</p>
 <div class="table-wrap"><table>
   <tr><th>Line</th><th>Meaning</th></tr>
-  <tr><td><b>Total Revenue</b></td><td>Everything billed in the period, GST included, less credit notes.</td></tr>
-  <tr><td><b>Less: GST Collected</b></td><td>The GST (and TCS) on those invoices. It belongs to the government.</td></tr>
-  <tr><td><b>Net Revenue</b></td><td>What you actually earned from sales.</td></tr>
-  <tr><td><b>Less: Cost of goods sold</b></td><td>Quantity sold times the product's Purchase price, less goods returned on credit notes. A warning under it names the items sold with no purchase price.</td></tr>
-  <tr><td><b>Gross Profit</b></td><td>Net Revenue minus the cost of goods sold.</td></tr>
-  <tr><td><b>Total Expenses</b></td><td>Expenses with their GST.</td></tr>
-  <tr><td><b>Less: GST on Expenses (ITC)</b></td><td>The GST on those expenses, which comes back to you as input tax credit.</td></tr>
-  <tr><td><b>Net Expenses</b></td><td>What the expenses really cost you.</td></tr>
-  <tr><td><b>Net Profit</b> / <b>Net Loss</b></td><td>Gross Profit minus Net Expenses.</td></tr>
+  <tr><td><b>Sales (with GST)</b></td><td>Everything billed in the period, GST included, less credit notes.</td></tr>
+  <tr><td><b>Less: GST collected</b></td><td>The GST (and TCS) on those invoices. It belongs to the government.</td></tr>
+  <tr><td><b>Net revenue</b></td><td>What you actually earned from sales.</td></tr>
+  <tr><td><b>Less: Cost of goods sold</b></td><td>Quantity sold times the product's Purchase price, less goods returned on credit notes. Items sold with no purchase price are named in the box beside it.</td></tr>
+  <tr><td><b>Gross profit</b></td><td>Net revenue minus the cost of goods sold, with the gross margin.</td></tr>
+  <tr><td><b>Expenses (with GST)</b></td><td>Expenses with their GST.</td></tr>
+  <tr><td><b>Less: GST on expenses (input credit)</b></td><td>The GST on those expenses, which comes back to you as input tax credit.</td></tr>
+  <tr><td><b>Net expenses</b></td><td>What the expenses really cost you.</td></tr>
+  <tr><td><b>Net profit</b> / <b>Net loss</b></td><td>Gross profit minus net expenses, with the net margin.</td></tr>
 </table></div>
 <p>With more than one currency, the card says <b>Showing USD invoices only</b> (or whichever currency you picked).</p>
 <div class="note tip"><strong>Something wrong?</strong><p>Profit looks too high: some products have no Purchase price (the warning under Cost of goods sold names them), or an invoice line was typed without picking the product and its name matches no product. An expense entered without its GST split counts in full. Revenue looks too low: check that the invoices are not saved as proforma or challans, and are not cancelled.</p></div>
@@ -221,6 +304,12 @@ export default [
 <p><b>Serial no. / IMEI</b>: type 3 characters or more. A card shows the purchase bill it was bought on (date, supplier, bill number), from the serial numbers written on <a href="purchases.html">purchase bill</a> lines, and any invoice whose line names it (in the item name or description).</p>
 </section>
 
+<section id="month-item-sales">
+<h3>Month-wise item sales in Excel</h3>
+<p>At the right of the same row, pick a month and click ${ui('Month-wise item sales (Excel)')}. You get an Excel file with one row for every item on every invoice of that month: date, invoice number, customer, mobile, GSTIN, item, HSN/SAC, quantity, rate, taxable value, GST % and the CGST, SGST, IGST and cess amounts, with a <b>Total</b> row at the end.</p>
+<p>It takes every invoice of that month, whatever period is chosen above. Credit notes come in with minus amounts. Quotes, delivery challans and cancelled invoices are left out. The tax is worked out the same way as GSTR-1, so the month's totals match it. The mobile number comes from the invoice, or from the saved client when the invoice has none.</p>
+</section>
+
 <section id="top-products">
 <h3>Top revenue producers</h3>
 <p>The ten items that brought in the most money, with <b>Revenue</b> and <b>Qty sold</b>. Rest the mouse on a name to see its HSN code. "No product data for this period." means no sales in that period.</p>
@@ -277,7 +366,7 @@ export default [
 <p><b>Choose the period</b> at the top: a <b>Financial year</b>, then <b>Whole year</b>, one quarter (<b>Q1</b> April to June, <b>Q2</b> July to September, <b>Q3</b> October to December, <b>Q4</b> January to March) or <b>Custom dates</b> with From and To. TDS returns and certificates go quarter by quarter, so a quarter is usually what you want. Like the other reports, it covers the business selected at the top of the sidebar; cancelled invoices, quotations, proformas and challans are left out.</p>
 <p>Four cards at the top give the totals: <b>TDS by your clients</b>, <b>Certificates received</b> (ticked out of all), <b>TCS you collected</b> and <b>TDS you deducted</b>. Each list has ${ui('Print / PDF')}, ${ui('Excel')} and ${ui('CSV')} buttons for your CA.</p>
 <figure><img src="assets/img/reports-tds-tcs.png" alt="Reports, TDS and TCS tab for FY 2026-27: four total cards, empty lists for TDS by clients and TCS, and one purchase bill with 2% TDS under section 194C in TDS you deducted from suppliers, with totals by section and by quarter." loading="lazy"><figcaption>The TDS &amp; TCS tab: here only one purchase bill has TDS, so the first two lists are empty.</figcaption></figure>
-<div class="note tip"><strong>Something wrong?</strong><p>An invoice is missing from the TDS list: TDS was not ticked on it. Open it and tick TDS under ${ui('Customize')} (see <a href="invoices.html#tds-tcs">TDS and TCS</a>), or record the TDS with the client's payment (see <a href="dashboard.html#payment-tds">TDS when recording a payment</a>). A purchase bill is missing: tick <b>TDS deducted</b> on it (see <a href="purchases.html#purchase-tds">TDS on a purchase bill</a>). The GST Returns screen has a similar <a href="gst-returns.html#tds-tcs">TDS / TCS tab</a> with Form 26Q / 27EQ figures.</p></div>
+<div class="note tip"><strong>Something wrong?</strong><p>An invoice is missing from the TDS list: TDS was not ticked on it. Open it and tick TDS under ${ui('Customise')} (see <a href="invoices.html#tds-tcs">TDS and TCS</a>), or record the TDS with the client's payment (see <a href="dashboard.html#payment-tds">TDS when recording a payment</a>). A purchase bill is missing: tick <b>TDS deducted</b> on it (see <a href="purchases.html#purchase-tds">TDS on a purchase bill</a>). The GST Returns screen has a similar <a href="gst-returns.html#tds-tcs">TDS / TCS tab</a> with Form 26Q / 27EQ figures.</p></div>
 </section>
 
 <section id="tds-by-clients">
@@ -296,7 +385,7 @@ export default [
 
 <section id="tcs-collected">
 <h3>TCS you collected</h3>
-<p>One row per sales invoice with TCS: the same columns as above, with the <b>TCS</b> amount, and totals <b>By client</b> and <b>By quarter</b>. This is money you collected for the government: deposit it and report it in your TCS return (Form 27EQ for income-tax TCS; GSTR-8 for GST TCS under CGST section 52). Since 10 July 2024 the section 52 rate is 0.5% (it was 1%); new invoices start at 0.5%, older ones keep the rate they were made with. See <a href="gst-basics.html#gst-tds-tcs">GST TDS and GST TCS</a>.</p>
+<p>One row per sales invoice with TCS: the same columns as above, with the <b>TCS</b> amount, and totals <b>By client</b> and <b>By quarter</b>. A buyer without a valid PAN shows <b>No PAN</b> in red: TCS on that invoice is at the higher rate (section 397(2), old 206CC). This is money you collected for the government: deposit it and report it in your TCS return (Form 27EQ for income-tax TCS; GSTR-8 for GST TCS under CGST section 52). Since 10 July 2024 the section 52 rate is 0.5% (it was 1%); new invoices start at 0.5%, older ones keep the rate they were made with. See <a href="gst-basics.html#gst-tds-tcs">GST TDS and GST TCS</a>.</p>
 </section>
 
 <section id="tds-on-purchases">
@@ -308,6 +397,51 @@ export default [
   <li><strong>File the return</strong>Pick the quarter here, export to Excel and give it to whoever files your Form 26Q. Then send each supplier its TDS certificate.</li>
 </ol>
 <p>You need a TAN (Tax Deduction Account Number) to deduct TDS. Whether you must deduct at all depends on the section and its limits; ask your CA if unsure.</p>
+</section>
+
+<section id="tds-ca-summary">
+<h3>Quarterly TDS summary for your CA</h3>
+<p>The same purchase bills with TDS, laid out for whoever files your quarterly TDS return. Pick the financial year and a quarter at the top, then click ${ui('Excel')} or ${ui('CSV')}.</p>
+<p>Each row is one bill: <b>Quarter</b>, the <b>Section</b> under the Income-tax Act, 2025 and the <b>Old section</b> under the 1961 Act (CAs use both), <b>Payment for</b>, <b>Supplier</b>, <b>PAN</b> (and <b>No PAN</b> when there is none), <b>Bill date</b>, <b>Bill No</b>, the <b>Amount paid or credited</b> before GST, what the TDS was <b>worked out on</b> (more than the bill when it took earlier bills past a yearly limit), the <b>Rate</b> and the <b>TDS deducted</b>. Rows go by quarter, then section, then supplier. <b>By quarter and section</b> adds them up.</p>
+<p>It is a working list for your CA, not a return file to upload.</p>
+</section>
+
+<section id="cash-flow">
+<h2>Cash flow</h2>
+<p>${ui('Cash flow')} shows, for the dates you choose, where your money came from and where it went: one column for Cash in hand and each bank account, and a <b>Total</b> column. The rows are the opening balance, the money in (received from clients, owner put money in, other cash book entries, moved in from your other accounts), the money out (paid to suppliers, expenses paid, refunds on credit notes, owner took money out, moved out to your other accounts), and the closing balance. Rows with nothing in them are left out.</p>
+<p>The balances are the same as on <a href="cash-book.html#accounts">Cash &amp; bank, Accounts</a>. Money moved between your own accounts shows in both columns and adds nothing to the total. ${ui('Print / PDF')}, ${ui('Excel')} and ${ui('CSV')} download the table.</p>
+</section>
+
+<section id="balance-sheet">
+<h2>Balance sheet</h2>
+<p>${ui('Balance sheet')} shows what the business owns and owes on the date you choose (today to start), and the owner's capital. It is worked out from your books; it is not an audited statement.</p>
+<div class="table-wrap"><table>
+  <tr><th>Line</th><th>Made of</th></tr>
+  <tr><td>Cash in hand and each bank account</td><td>The balances on <a href="cash-book.html#accounts">Cash &amp; bank</a> at the end of that date</td></tr>
+  <tr><td>What clients owe you</td><td>Each invoice up to that date less the payments made up to it (and less TDS the client deducts), and each client's <a href="clients.html">opening balance</a> less the receipts against no invoice that paid it, as the Clients screen shows it</td></tr>
+  <tr><td>Closing stock</td><td>The <a href="#stock">Stock</a> report's quantities at that date, at purchase price</td></tr>
+  <tr><td>What suppliers owe you, things bought for the business, TDS your clients deducted, GST input credit</td><td>Goods returned on bills already paid, and supplier opening balances they owe you; expenses in Asset Purchase (at cost); TDS on your sales; GST on purchases and expenses that is more than the GST on sales</td></tr>
+  <tr><td>What you owe suppliers</td><td>Each purchase bill up to that date less payments and returns up to it, and each supplier's <a href="purchases.html">opening balance</a> less what you paid against it</td></tr>
+  <tr><td>Expenses not paid yet, client advances, GST to pay, TDS and TCS to deposit</td><td>Unpaid and partly paid expenses; receipts against no invoice (that did not pay an opening balance), clients' opening advances, overpaid invoices and credit notes not refunded; GST on sales less input credit and expenses in GST Paid; TCS you collected and TDS you deducted from suppliers</td></tr>
+</table></div>
+<p><b>Owner's capital</b> is what you own less what you owe. Below it, <b>How your records explain it</b> adds up the money the owner put in, the opening balances of cash and bank, the stock you started with, less what you owed suppliers when you started, plus the client balances you started with, less the money the owner took out (Move money, cash book Owner drawing, and expenses in Personal / Drawings), plus the profit so far (sales before GST, less the cost of goods sold and your other expenses, from your first bill) and other cash book entries.</p>
+<p><b>Not explained by the records</b> is the difference. It is usually purchases of things that are not products, or entries never made. Setting the <a href="cash-book.html#account-opening">opening balance</a> of each account closes most of it. The app does not record when TDS or TCS is deposited or claimed, so those add up from your first bill.</p>
+<div class="note tip"><strong>Something wrong?</strong><p>A bank balance looks wrong: choose a date on or after its opening balance, and check that payments were made with the right mode and account. Stock is ₹0: fill in each product's purchase price on the Products page.</p></div>
+</section>
+
+<section id="check-my-books">
+<h2>Check my books</h2>
+<p>${ui('Check my books')} lists small gaps that make your GST returns, stock or balance sheet wrong. Each line has a count and a button that opens the place to fix it. Nothing is changed for you. A green tick means that check found nothing. Also in quick search: press <kbd>Ctrl</kbd> + <kbd>K</kbd> and type <code>check</code>.</p>
+<div class="table-wrap"><table>
+  <tr><th>Check</th><th>Why it matters</th><th>Button</th></tr>
+  <tr><td>Invoices with an item that has no HSN code</td><td>GSTR-1 lists your sales by HSN (goods) or SAC (services) code; a line without one is left out. Tax invoices only.</td><td>${ui('Open invoices')}</td></tr>
+  <tr><td>Clients with no state</td><td>The state decides CGST + SGST or IGST. Clients outside India and "Cash Sale" are left out.</td><td>${ui('Open clients')}</td></tr>
+  <tr><td>Products with stock below zero</td><td>More was sold than was entered. Enter the missing purchase bill, or correct the stock.</td><td>${ui('Open products')}</td></tr>
+  <tr><td>Cash or bank accounts with no opening balance</td><td>Without it, the balances on Cash &amp; bank and the balance sheet start from zero.</td><td>${ui('Open accounts')} (<a href="cash-book.html#accounts">Cash &amp; bank, Accounts</a>)</td></tr>
+  <tr><td>Balance sheet: an amount not explained by the records</td><td>The <a href="#balance-sheet">balance sheet</a> difference, when it is not zero.</td><td>${ui('Open balance sheet')}</td></tr>
+  <tr><td>Purchase bills with GST but no supplier's bill no. or GSTIN</td><td>You need both to claim the GST as input credit and to match GSTR-2B. Reverse-charge bills are left out.</td><td>${ui('Open purchases')}</td></tr>
+</table></div>
+<p>Invoices, purchase bills and accounts are those of the business you have open; clients and products are shared by all your businesses. With the region set to International, only the stock, opening balance and balance sheet checks show.</p>
 </section>
 
 <section id="cost-centres">

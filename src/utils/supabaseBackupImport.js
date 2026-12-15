@@ -3,6 +3,7 @@ const IMPORT_BATCH_SIZE = 200;
 const IMPORT_COLLECTIONS = [
   { field: 'clients', table: 'clients', count: 'clientCount' },
   { field: 'vendors', table: 'vendors', count: 'vendorCount' },
+  { field: 'suppliers', table: 'vendors', count: 'supplierCount' },
   { field: 'products', table: 'products', count: 'productCount' },
   { field: 'bills', table: 'bills', count: 'billCount' },
   { field: 'purchases', table: 'purchases', count: 'purchaseCount' },
@@ -17,6 +18,8 @@ const IMPORT_COLLECTIONS = [
   { field: 'debitNotes', collection: 'debit-notes', count: 'debitNoteCount' },
   { field: 'bankStatements', collection: 'bank-statements', count: 'bankStatementCount' },
   { field: 'stockAdjustments', collection: 'stock-adjustments', count: 'stockAdjustmentCount' },
+  { field: 'inquiries', collection: 'inquiries', count: 'inquiryCount' },
+  { field: 'transfers', collection: 'transfers', count: 'transferCount' },
 ];
 
 const emptyCounts = () => {

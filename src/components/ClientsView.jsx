@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Users, Building2, Search, FileText, ChevronDown, ChevronUp, Trash2, X, MessageCircle, Mail, Plus, Edit3, Copy, Upload, Download, Eye, IndianRupee, Send, UserPlus } from 'lucide-react';
+import { Users, Search, FileText, ChevronDown, ChevronUp, Trash2, X, MessageCircle, Mail, Plus, Edit3, Copy, Upload, Download, Eye, IndianRupee, Send, UserPlus } from 'lucide-react';
 import HelpButton from './HelpButton';
-import VendorsView from './VendorsView';
 import PageHeader, { BarButton } from './PageHeader';
 import { getAllClients, getAllBills, deleteClient, saveClient, saveBill, getProfile, deleteReceipt, trashBill, getAllReceipts } from '../store';
 import { formatCurrency, INVOICE_TYPES, markPaidPatch, markUnpaidPatch, salesSign, countsAsSales, isCancelledBill, amountDue, localToday, parseLocalDate, belongsToProfile, businessKeyOf } from '../utils';
@@ -14,7 +13,7 @@ import { billInInr, baseCurrencyOf } from '../utils/fx';
 import { toast } from './Toast';
 import { clientVisits } from '../utils/phoneClients';
 // v1.10.85 (#157, #148) - PDF preview, payment history, items, credit limit.
-import { clientPaymentHistory, latestPaymentDate, statementItems, itemLabel, clientAccount, statementShareMessage, agingShareMessage, balanceReminderMessage, clientKey, openingDue } from '../utils/clientLedger';
+import { clientPaymentHistory, latestPaymentDate, statementItems, itemLabel, clientAccount, statementShareMessage, agingShareMessage, balanceReminderMessage, clientKey, openingDue, clientTotalDue } from '../utils/clientLedger';
 import PdfPreviewModal from './PdfPreviewModal';
 import ClientPaymentHistory from './ClientPaymentHistory';
 import ActionsMenu from './ActionsMenu';
@@ -36,6 +35,8 @@ function getAccentRGB() {
   return [30, 64, 175];
 }
 import ClientModal from './ClientModal';
+import { RECEIPTS_CHANGED_EVENT } from '../utils/receiptAlloc';
+import { CLIENTS_CHANGED_EVENT } from './QuickAdd';
 import CsvListImport from './CsvListImport';
 import { clientsCsvToList, CLIENTS_SAMPLE } from '../utils/listCsv';
 // v1.10.86 - the client cards' "Sort by", remembered in this browser.
@@ -59,11 +60,7 @@ const STATUS_COLORS = {
   cancelled: { label: 'Cancelled', color: '#64748b', bg: '#f1f5f9' },
 };
 
-export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNewFor, onRecordPayment, onOpenPurchases, initialTab = 'clients' }) {
-  const [activeTab, setActiveTab] = useState(initialTab);
-  useEffect(() => {
-    setActiveTab(initialTab);
-  }, [initialTab]);
+export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNewFor, onRecordPayment }) {
   const [clients, setClients] = useState([]);
   const [bills, setBills] = useState([]);
   const [search, setSearch] = useState('');
@@ -104,6 +101,11 @@ export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNew
 
   useEffect(() => {
     loadData();
+    // v1.10.88 - a receipt or client saved in a window over this screen (Record payment, Ctrl+K).
+    const events = [RECEIPTS_CHANGED_EVENT, CLIENTS_CHANGED_EVENT];
+    events.forEach((e) => window.addEventListener(e, loadData));
+    return () => events.forEach((e) => window.removeEventListener(e, loadData));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Client Statement PDF — feature A from v1.6.7 audit ("#1 daily ask when
@@ -803,12 +805,18 @@ export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNew
     }
   };
 
+  // v1.10.87 (#226) - what the client still owes on their other invoices and
+  // opening balance: the message gives the total due.
+  const earlierDue = (bill) => {
+    const saved = savedFor(bill.clientName);
+    return clientTotalDue(bill, bills, profileForStatement, saved ? openingDue(saved, bills, receipts, profileForStatement).due : 0).earlier;
+  };
   const shareWhatsApp = (bill) => {
     // v1.10.84 (#156) - the same full message as the Invoices list, sent to
     // the number on the invoice or, failing that, the client's saved number.
     const phone = bill.clientPhone || bill.data?.client?.phone || savedFor(bill.clientName)?.phone;
     // v1.10.86 - with the invoice PDF (copied for Ctrl+V on the PC, the Share sheet on a phone).
-    sendPdfOnWhatsApp({ phone, toast, prepare: async () => ({ blob: await billPdfBlob(bill), fileName: billPdfName(bill), message: invoiceShareMessage(bill, profileForStatement) }) });
+    sendPdfOnWhatsApp({ phone, toast, prepare: async () => ({ blob: await billPdfBlob(bill), fileName: billPdfName(bill), message: invoiceShareMessage(bill, profileForStatement, earlierDue(bill)) }) });
   };
 
   // v1.10.86 - "Send reminder" on a client's account: one WhatsApp message
@@ -834,19 +842,15 @@ export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNew
     <div className="dashboard-container">
       {/* v1.10.86 - in the top bar: Import CSV and Add Client as icons. */}
       <PageHeader
-        title={activeTab === 'vendors' ? 'Vendors & Suppliers' : 'Clients'}
-        help={activeTab === 'clients' ? { title: 'Clients — how to use', doc: 'clients' } : undefined}
-        subtitle={
-          activeTab === 'vendors'
-            ? 'Vendor onboarding, overdue payables, and purchase bill history'
-            : 'Client-wise invoice ledger and outstanding'
-        }
-        secondary={activeTab === 'clients' ? <>
+        title="Clients"
+        help={{ title: 'Clients — how to use', doc: 'clients' }}
+        subtitle="Client-wise invoice ledger and outstanding"
+        secondary={<>
           <BarButton icon={Upload} label="Import CSV" onClick={() => setShowImport(true)}
             title="Import CSV: add clients from a CSV, an Excel file (.xlsx, such as Vyapar's) or Tally's masters export (.xml)" />
           <BarButton icon={FileText} label="New Invoice" onClick={onNew} />
-        </> : null}
-        primary={activeTab === 'clients' ? <button className="btn btn-primary" onClick={() => openAddClient()}><UserPlus size={18} /> Add Client</button> : null}
+        </>}
+        primary={<button title="Add a new client to your saved clients" className="btn btn-primary" onClick={() => openAddClient()}><UserPlus size={18} /> Add Client</button>}
       />
 
       {showImport && (
@@ -856,54 +860,10 @@ export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNew
             const r = clientsCsvToList(rows, clients, localToday());
             // v1.10.86 (#214) - an opening balance is with the business you are in.
             const biz = businessKeyOf(profileForStatement);
-            return {
-              list: r.clients.map((c) => ({
-                ...c,
-                ...(c.openingBalance ? { openingBalanceBusiness: biz } : {}),
-                billingAddress: c.billingAddress || {
-                  address: c.address || '',
-                  city: c.city || '',
-                  pin: c.pin || '',
-                  state: c.state || '',
-                  country: c.country || profileCountry || 'India',
-                },
-                shippingAddresses: Array.isArray(c.shippingAddresses) ? c.shippingAddresses : [],
-                _v: 2,
-              })),
-              skipped: r.skipped,
-              errors: r.errors,
-            };
+            return { list: r.clients.map((c) => (c.openingBalance ? { ...c, openingBalanceBusiness: biz } : c)), skipped: r.skipped, errors: r.errors };
           }}
           save={saveClient} onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); loadData(); }} />
       )}
-
-      {/* Tabs: Clients | Vendors */}
-      <div
-        className="glass-panel mb-6"
-        style={{ display: 'inline-flex', gap: '0.35rem', padding: '0.35rem', borderRadius: 10 }}
-      >
-        <button
-          type="button"
-          className={`btn ${activeTab === 'clients' ? 'btn-primary' : 'btn-secondary'}`}
-          style={{ fontSize: '0.85rem', padding: '0.45rem 1rem' }}
-          onClick={() => setActiveTab('clients')}
-        >
-          <Users size={16} /> Clients
-        </button>
-        <button
-          type="button"
-          className={`btn ${activeTab === 'vendors' ? 'btn-primary' : 'btn-secondary'}`}
-          style={{ fontSize: '0.85rem', padding: '0.45rem 1rem' }}
-          onClick={() => setActiveTab('vendors')}
-        >
-          <Building2 size={16} /> Vendors &amp; Suppliers
-        </button>
-      </div>
-
-      {activeTab === 'vendors' ? (
-        <VendorsView embedded onOpenPurchases={onOpenPurchases} />
-      ) : (
-        <>
 
       {/* Add/Edit Client Modal */}
       <ClientModal show={showForm} onClose={closeForm} onSave={handleModalSave} client={modalClient} isEditing={!!editingClientId} defaultCountry={profileCountry} businessKey={businessKeyOf(profileForStatement)} />
@@ -925,6 +885,7 @@ export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNew
           customNotes={viewBill.data.customNotes}
           extraSections={viewBill.data.extraSections || []}
           invoiceOptions={viewBill.data.invoiceOptions || {}}
+          payments={viewBill.payments}
         />
       )}
 
@@ -934,7 +895,7 @@ export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNew
           <Search size={16} className="search-icon" />
           <input type="text" placeholder="Search clients..." value={search}
             onChange={e => setSearch(e.target.value)} className="search-input" />
-          {search && <button className="icon-btn" onClick={() => setSearch('')}><X size={14} /></button>}
+          {search && <button title="Clear the search" className="icon-btn" onClick={() => setSearch('')}><X size={14} /></button>}
         </div>
         <label className="client-sort">Sort by
           <select className="filter-select" value={clientSort?.key || ''}
@@ -950,7 +911,7 @@ export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNew
           <div className="empty-state">
             <Users size={48} />
             <p>No clients found.</p>
-            <button className="btn btn-secondary" onClick={() => openAddClient()} style={{ marginTop: '0.5rem' }}>
+            <button title="Add your first client" className="btn btn-secondary" onClick={() => openAddClient()} style={{ marginTop: '0.5rem' }}>
               <Plus size={16} /> Add Your First Client
             </button>
           </div>
@@ -971,7 +932,7 @@ export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNew
             return (
               <div key={clientName} className="glass-panel mb-4" style={{ overflow: 'hidden' }}>
                 {/* Client header */}
-                <div className="client-card-header" onClick={() => setExpandedClient(isExpanded ? null : clientName)}>
+                <div className="client-card-header" title={isExpanded ? `Close ${clientName}'s account` : `Open ${clientName}'s account`} onClick={() => setExpandedClient(isExpanded ? null : clientName)}>
                   <div className="client-card-info">
                     <div className="client-avatar">
                       {clientName.charAt(0).toUpperCase()}
@@ -1100,33 +1061,19 @@ export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNew
                     })()}
 
                     {/* Client details */}
-                    {savedClient && (() => {
-                      const ba = savedClient.billingAddress || savedClient;
-                      const shipList = Array.isArray(savedClient.shippingAddresses) ? savedClient.shippingAddresses : [];
-                      const defShip = shipList.find((a) => a.isDefault) || shipList[0];
-                      const hasBilling = ba.address || ba.city || ba.pin;
-                      if (!hasBilling && !savedClient.email && !savedClient.phone && shipList.length === 0) return null;
-                      return (
-                        <div style={{ padding: '0.75rem 1.5rem', borderBottom: '1px solid var(--border)', display: 'flex', gap: '1.5rem', flexWrap: 'wrap', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                          {hasBilling && (
-                            <span><strong>Billing:</strong> {[ba.address, ba.city, ba.pin].filter(Boolean).join(', ')}</span>
-                          )}
-                          {shipList.length > 0 && (
-                            <span>
-                              <strong>Shipping ({shipList.length}):</strong>{' '}
-                              {defShip?.label ? `${defShip.label} — ` : ''}
-                              {[defShip?.address, defShip?.city, defShip?.pin].filter(Boolean).join(', ') || 'Configured'}
-                            </span>
-                          )}
-                          {savedClient.email && <span>{savedClient.email}</span>}
-                          {savedClient.phone && <span>{savedClient.phone}</span>}
-                        </div>
-                      );
-                    })()}
+                    {savedClient && (savedClient.address || savedClient.city || savedClient.email || savedClient.phone) && (
+                      <div style={{ padding: '0.75rem 1.5rem', borderBottom: '1px solid var(--border)', display: 'flex', gap: '1.5rem', flexWrap: 'wrap', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                        {(savedClient.address || savedClient.city || savedClient.pin) && (
+                          <span>{[savedClient.address, savedClient.city, savedClient.pin].filter(Boolean).join(', ')}</span>
+                        )}
+                        {savedClient.email && <span>{savedClient.email}</span>}
+                        {savedClient.phone && <span>{savedClient.phone}</span>}
+                      </div>
+                    )}
                     {clientBills.length === 0 ? (
                       <div style={{ padding: '1.5rem', textAlign: 'center' }}>
                         <p className="text-muted" style={{ fontSize: '0.85rem', marginBottom: '0.75rem' }}>No invoices for this client yet.</p>
-                        <button className="btn btn-primary" style={{ fontSize: '0.8rem', padding: '0.4rem 1rem' }} onClick={() => (onNewFor ? onNewFor(savedClient || { name: clientName }) : onNew())}>
+                        <button title="Start a new invoice for this client" className="btn btn-primary" style={{ fontSize: '0.8rem', padding: '0.4rem 1rem' }} onClick={() => (onNewFor ? onNewFor(savedClient || { name: clientName }) : onNew())}>
                           <Plus size={15} /> Create Invoice
                         </button>
                       </div>
@@ -1214,15 +1161,15 @@ export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNew
                     <div className="client-actions-bar" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', padding: '0.75rem 1.5rem', borderTop: '1px solid var(--border)' }}>
                       {savedClient ? (
                         <>
-                          <button className="btn btn-secondary" style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }} onClick={() => openEditClient(savedClient)}>
+                          <button title="Change this client's details" className="btn btn-secondary" style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }} onClick={() => openEditClient(savedClient)}>
                             <Edit3 size={13} /> Edit Client
                           </button>
-                          <button className="btn btn-secondary" style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem', color: '#dc2626', borderColor: '#fecaca' }} onClick={() => handleDeleteClient(savedClient.id)}>
+                          <button title="Delete this client from your saved clients" className="btn btn-secondary" style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem', color: '#dc2626', borderColor: '#fecaca' }} onClick={() => handleDeleteClient(savedClient.id)}>
                             <Trash2 size={13} /> Delete Client
                           </button>
                         </>
                       ) : (
-                        <button className="btn btn-secondary" style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }} onClick={() => openAddClient({ name: clientName })}>
+                        <button title="Save this name as a client so you can reuse it" className="btn btn-secondary" style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }} onClick={() => openAddClient({ name: clientName })}>
                           <Plus size={13} /> Save as Client
                         </button>
                       )}
@@ -1234,8 +1181,6 @@ export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNew
             );
           })}
         </div>
-      )}
-        </>
       )}
     </div>
   );

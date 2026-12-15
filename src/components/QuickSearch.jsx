@@ -7,6 +7,8 @@ import HELP_INDEX from '../utils/helpIndex.json';
 import { openCustomiseMenu } from './MenuCustomise';
 import { toast } from './Toast';
 import HelpButton from './HelpButton';
+import { spotlight } from '../utils/spotlight';
+import { SETTINGS_ITEMS, tabName } from '../utils/settingsIndex';
 
 /*
  * v1.10.86 - the quick search (Ctrl+K, and the "Search…" box),
@@ -21,63 +23,10 @@ const openGuide = (doc) => window.open(docsLink(doc), '_blank', 'noopener,norefe
 const RECORDS_PER_KIND = 10;
 const GUIDE_LABEL = 'Read the guide (opens in your browser, needs internet)';
 
-// After "Take me there": scroll to and briefly outline the box the answer is
-// about (a lazy screen may take a moment to appear, so look for ~4 s).
-const SPOT_TARGETS = 'h1, h2, h3, h4, h5, label, legend, summary, button, [role="tab"], .section-title, .form-label';
-const visible = (el) => !!el && el.offsetParent !== null;
-const findByText = (text) => {
-  const want = text.toLowerCase();
-  const root = document.querySelector('.main-content') || document.body;
-  const els = [...root.querySelectorAll(SPOT_TARGETS)].filter(visible);
-  // Leading icons and emoji ("🗑 Trash bin") do not count.
-  const norm = (el) => el.textContent.replace(/\s+/g, ' ').trim().toLowerCase().replace(/^[^a-z0-9]+/, '');
-  return els.find((el) => norm(el) === want) || els.find((el) => norm(el).startsWith(want));
-};
-const mark = (el) => {
-  el.classList.add('qs-spot');
-  setTimeout(() => el.classList.remove('qs-spot'), 2600);
-};
-// `fallbackId`: the Settings section, outlined when the box is not shown
-// (for example Pair a phone while phone access is off).
-function spotlight({ id, text, click, fallbackId }) {
-  const started = Date.now();
-  const tick = () => {
-    const el = id ? document.getElementById(id) : findByText(text);
-    if (!visible(el)) {
-      if (Date.now() - started < 3000) setTimeout(tick, 150);
-      else if (fallbackId) spotlight({ id: fallbackId });
-      return;
-    }
-    if (click) {
-      el.click();
-      // The tab redraws with its new look; outline it after that.
-      setTimeout(() => mark(findByText(text) || el), 250);
-      return;
-    }
-    // Settings scrolls to its own sections; a box inside one is scrolled to
-    // here, a moment later so Settings' own scroll does not undo it.
-    if (!id) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'center' }), 350);
-    mark(el);
-  };
-  setTimeout(tick, 150);
-}
-
-const SETTINGS_JUMPS = [
-  ['Company profile', 'section-company'], ['Payment accounts', 'section-company'],
-  ['Print & PDF Settings', 'section-print'], ['PDF Style Editor', 'section-print'],
-  ['Business type presets', 'section-print'], ['Section labels', 'section-print'],
-  ['Watermarks', 'section-print'], ['Multi-copy print', 'section-print'],
-  ['Digital signature', 'section-company'], ['Company letterhead', 'section-print'],
-  ['Business type', 'section-biztype'], ['Features', 'section-modules'], ['Region preference', 'section-region'],
-  ['Google Drive backup', 'section-cloud'], ['App & updates', 'section-updates'],
-  // v1.10.86 - the Control Panel's buttons, now in Settings.
-  ['Restart, stop or remove the app', 'section-app'], ['Backup files (ZIP), restore, move to another PC', 'section-backupzip'],
-  ['Appearance: App colour', 'section-appearance'], ['Appearance: Text size', 'section-appearance'], ['Appearance: Compact lists', 'section-appearance'], ['Appearance: Red dots in the menu', 'section-appearance'],
-];
-
 export default function QuickSearch({
   onClose, navItems, topIds, updateInfo,
   onNewInvoice, onEditInvoice, onView, onSettings, onDarkMode, onShortcuts, onUpdate, onOpenDocs,
+  onNewPurchase, onRecordPayment, onNewClient, onNewExpense, onCashEntry,
 }) {
   const [query, setQuery] = useState('');
   const [idx, setIdx] = useState(0);
@@ -116,18 +65,28 @@ export default function QuickSearch({
 
   const actions = useMemo(() => {
     const acts = [{ label: 'New Invoice', hint: 'Ctrl+N', run: onNewInvoice }];
+    // v1.10.88 - the other everyday jobs, when their screen is on.
+    const on = (id) => navItems.some((i) => i.id === id);
+    if (on('purchases') && onNewPurchase) acts.push({ label: 'New purchase bill', hint: 'Ctrl+Alt+N', run: onNewPurchase });
+    if (on('receipts') && onRecordPayment) acts.push({ label: 'Record payment (new receipt)', run: onRecordPayment });
+    // v1.10.88 - quick adds: a window over this screen (client, receipt), or
+    // the screen with its form ready (expense, cash).
+    if (on('clients') && onNewClient) acts.push({ label: 'New client', run: onNewClient });
+    if (on('expenses') && onNewExpense) acts.push({ label: 'New expense', run: onNewExpense });
+    if (on('cashbook') && onCashEntry) acts.push({ label: 'Cash in / out (cash book entry)', run: onCashEntry });
+    if (on('reports')) acts.push({ label: 'Check my books', run: () => { onView('reports'); spotlight({ text: 'Check my books', click: true }); } });
     navItems.forEach((item) => {
       if (item.id !== 'new') acts.push({ label: `Go to ${item.label}`, run: item.onClick || (() => onView(item.id)) });
     });
     acts.push({ label: 'Go to Settings', run: () => onView('settings') });
-    // v1.10.86 - 'Go to Control Panel' went: its jobs are Settings jumps (SETTINGS_JUMPS).
+    // v1.10.86 - 'Go to Control Panel' went: its jobs are Settings jumps (utils/settingsIndex.js).
     acts.push({ label: 'Go to Support & About', run: () => onView('support') });
     if (topIds.includes('guide')) acts.push({ label: 'Open the User Guide', run: onOpenDocs });
     acts.push({ label: 'Toggle dark mode', run: onDarkMode });
     acts.push({ label: 'Show keyboard shortcuts', hint: 'Ctrl+/', run: onShortcuts });
     if (updateInfo?.updateAvailable) acts.push({ label: `View update — v${updateInfo.latest}`, run: onUpdate });
     return acts;
-  }, [navItems, topIds, updateInfo, onNewInvoice, onView, onOpenDocs, onDarkMode, onShortcuts, onUpdate]);
+  }, [navItems, topIds, updateInfo, onNewInvoice, onNewPurchase, onRecordPayment, onNewClient, onNewExpense, onCashEntry, onView, onOpenDocs, onDarkMode, onShortcuts, onUpdate]);
 
   const records = useMemo(() => ({
     // v1.10.5 - an invoice opens for editing, as a Dashboard row click does.
@@ -150,7 +109,9 @@ export default function QuickSearch({
     const q = query.trim().toLowerCase();
     const has = (a) => !q || a.label.toLowerCase().includes(q);
     const screens = actions.filter(has);
-    const settings = SETTINGS_JUMPS.map(([s, id]) => ({ label: `⚙️ Settings → ${s}`, run: () => onSettings(id) })).filter(has);
+    // v1.10.88 - the same list as the search box at the top of Settings.
+    const settings = SETTINGS_ITEMS.filter((s) => !q || `${s.label} ${s.k || ''}`.toLowerCase().includes(q))
+      .map((s) => ({ label: `⚙️ Settings → ${tabName(s.id)} → ${s.label}`, run: () => takeMeThere({ view: 'settings', section: s.id, find: s.find }) }));
     const howTo = matchHowTo(q).map((h) => ({
       label: h.q, sub: `Opens ${whereLabel(h.go)}`, guide: h.doc, how: true, run: () => takeMeThere(h.go),
     }));
@@ -205,12 +166,12 @@ export default function QuickSearch({
           <input autoFocus type="text" placeholder="Search, or ask: how do I…" aria-label="Search, or ask how do I"
             value={query} onChange={(e) => { setQuery(e.target.value); setIdx(0); }}
             className="form-input qs-input" />
-          <button type="button" className="qs-esc" onClick={onClose} aria-label="Close">Esc</button>
+          <button title="Close the search" type="button" className="qs-esc" onClick={onClose} aria-label="Close">Esc</button>
         </div>
         <div className="qs-list" ref={listRef}>
           {flat.length === 0 && (
             <p className="qs-empty">
-              Nothing matches "{query}". Try fewer words, or <button type="button" className="qs-link" onClick={() => { onClose(); onOpenDocs(); }}>search the user guide</button>.
+              Nothing matches "{query}". Try fewer words, or <button title="Search the user guide instead" type="button" className="qs-link" onClick={() => { onClose(); onOpenDocs(); }}>search the user guide</button>.
             </p>
           )}
           {groups.map(([title, items]) => (
@@ -222,7 +183,7 @@ export default function QuickSearch({
                 const on = i === idx;
                 return (
                   <div key={`${title}-${a.label}`} className={`qs-row${on ? ' qs-row-on' : ''}`} data-qs-on={on ? '1' : '0'} onMouseEnter={() => setIdx(i)}>
-                    <button type="button" className="qs-main" onClick={() => run(a)}>
+                    <button title={a.doc ? 'Open this page of the user guide in your browser' : a.how ? 'Take me to the place where this is done' : 'Open this'} type="button" className="qs-main" onClick={() => run(a)}>
                       {a.how && <HelpCircle size={15} className="qs-icon" />}
                       {a.doc && <BookOpen size={15} className="qs-icon" />}
                       <span className="qs-text">
@@ -244,7 +205,7 @@ export default function QuickSearch({
         </div>
         <div className="qs-foot">
           <span><Command size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} /><span className="qs-keys">↑↓ move · Enter open · Shift+Enter guide · </span>{HOW_TO.length} how-to answers <HelpButton title="Quick search" doc="shortcuts#command-palette" size={16} /></span>
-          <button type="button" className="qs-link" onClick={() => { onClose(); onShortcuts(); }}>All shortcuts (Ctrl+/)</button>
+          <button title="See all keyboard shortcuts" type="button" className="qs-link" onClick={() => { onClose(); onShortcuts(); }}>All shortcuts (Ctrl+/)</button>
         </div>
       </div>
     </div>

@@ -50,8 +50,8 @@ function ForgotPin({ folder, os, onUnlock }) {
           Open this folder:
           <code className="app-lock-path">{folder}</code>
           <span className="app-lock-actions">
-            <button type="button" className="btn btn-secondary btn-sm" onClick={openFolder}>Open the folder</button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => copy(folder)}>{copied ? 'Copied' : 'Copy the path'}</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={openFolder} title="Open this folder on your computer">Open the folder</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => copy(folder)} title="Copy the folder path to paste it elsewhere">{copied ? 'Copied' : 'Copy the path'}</button>
           </span>
         </li>
         {mac || linux ? (
@@ -59,7 +59,7 @@ function ForgotPin({ folder, os, onUnlock }) {
             Make an empty file named <strong>RESET-PIN</strong> there. The easy way: open <strong>Terminal</strong>{mac ? ' (Cmd + Space, type Terminal, press Return)' : ''}, paste this line and press {mac ? 'Return' : 'Enter'}:
             <code className="app-lock-path">{fileCmd}</code>
             <span className="app-lock-actions">
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => copy(fileCmd)}>Copy the line</button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => copy(fileCmd)} title="Copy this line to paste it in Terminal">Copy the line</button>
             </span>
           </li>
         ) : (
@@ -71,7 +71,7 @@ function ForgotPin({ folder, os, onUnlock }) {
         <li>
           Come back here and click:
           <span className="app-lock-actions">
-            <button type="button" className="btn btn-primary btn-sm" onClick={check}>I made the file: open the app</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={check} title="Check for the RESET-PIN file and open the app">I made the file: open the app</button>
           </span>
         </li>
       </ol>
@@ -121,9 +121,22 @@ function LockScreen({ length, onUnlock, resetFolder, os }) {
         <input ref={input} className="form-input app-lock-input" type="password" inputMode="numeric" autoComplete="off" autoFocus
           aria-label={`${length} digit PIN`} placeholder={'•'.repeat(length)} value={pin} onChange={onChange} disabled={busy} maxLength={length} />
         <p className="app-lock-error" role="alert">{error}</p>
-        <button type="button" className="app-lock-link" onClick={() => setShowHelp((v) => !v)}>Forgot PIN?</button>
+        <button type="button" className="app-lock-link" onClick={() => setShowHelp((v) => !v)} title={showHelp ? 'Hide the forgotten PIN steps' : 'Show how to remove a forgotten PIN'}>Forgot PIN?</button>
         {showHelp && <ForgotPin folder={resetFolder} os={os} onUnlock={onUnlock} />}
       </form>
+    </div>
+  );
+}
+
+// Shown only if the server takes more than a moment to answer at start-up.
+export function StartingNote() {
+  const [late, setLate] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setLate(true), 1500); return () => clearTimeout(t); }, []);
+  if (!late) return null;
+  return (
+    <div role="status" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', fontFamily: 'inherit', color: 'var(--text-secondary, #6b7280)', textAlign: 'center', padding: '1rem' }}>
+      <div style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text, #111827)' }}>Opening your books…</div>
+      <div style={{ fontSize: '0.85rem', maxWidth: '34ch' }}>The app is starting up. On the first start of the day it also makes its daily backup, which can take a minute with a lot of data.</div>
     </div>
   );
 }
@@ -152,7 +165,10 @@ export default function AppLockGate({ children }) {
     return () => window.removeEventListener(LOCK_EVENT, relock);
   }, []);
 
-  if (!lock.checked) return null;
+  // v1.10.88 - while the server is busy (e.g. the daily backup on a slow PC),
+  // say so instead of a blank window. It still waits for the answer, so a PIN
+  // is never skipped.
+  if (!lock.checked) return <StartingNote />;
   const locked = lock.enabled && !unlocked;
   const onUnlock = () => {
     try { sessionStorage.setItem(UNLOCKED_KEY, '1'); } catch { /* storage blocked */ }

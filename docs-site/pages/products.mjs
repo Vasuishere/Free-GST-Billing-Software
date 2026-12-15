@@ -14,7 +14,7 @@ export default [
 <h2>The product list</h2>
 <p>${ui('Products')} in the sidebar opens your catalogue: the goods and services you sell or buy, with their prices, GST rate and stock. Save an item here once, and on every invoice you just type a few letters of its name to fill in the HSN, rate, unit and GST.</p>
 <figure><img src="${img('app-products.png')}" alt="The product list. Low stock shows in amber, none in red." loading="lazy"><figcaption>The product list. Low stock shows in amber, none in red.</figcaption></figure>
-<p>The buttons at the top of the screen. Small buttons show only an icon: point at one to see its name. In a narrow window, and on a phone, they are in the ${ui('⋯')} button instead, with their names.</p>
+<p>The screen's buttons. ${ui('Add Product')} is at the top right; the others are at the top of the <a href="shortcuts.html#gear-menu">gear menu</a>, with their names.</p>
 <div class="table-wrap"><table>
   <tr><th>Button</th><th>What it does</th></tr>
   <tr><td>${ui('Import CSV')}</td><td>Adds many products at once from a spreadsheet. See <a href="#import">Importing products</a>.</td></tr>
@@ -42,7 +42,7 @@ export default [
 
 <section id="product-export">
 <h3>Printing or exporting the list</h3>
-<p>${ui('Print / PDF')}, ${ui('Excel')} and ${ui('CSV')} beside the table title save the products shown, with name, type (Goods or Service), HSN/SAC, purchase price, selling price, MRP, GST %, unit and stock. Search first to save only some. ${ui('Print / PDF')} opens the print window, where you can choose a printer or <b>Save as PDF</b>. The buttons are hidden during a bulk edit.</p>
+<p>${ui('Print / PDF')}, ${ui('Excel')} and ${ui('CSV')} beside the table title save the products shown, with name, type (Goods or Service), HSN/SAC, purchase price, selling price, MRP, default discount, GST %, unit and stock. Search first to save only some. ${ui('Print / PDF')} opens the print window, where you can choose a printer or <b>Save as PDF</b>. The buttons are hidden during a bulk edit.</p>
 <p>A CSV saved here can be opened in Excel, and is a handy way to send your price list to an accountant. It can also be brought back in with ${ui('Import CSV')}, or into another copy of the app.</p>
 </section>
 
@@ -82,7 +82,8 @@ export default [
   <tr><td>HSN / SAC Code</td><td>HSN for goods, SAC for services. For a service the box is labelled <b>SAC Code</b>. See <a href="#product-hsn">HSN and SAC codes</a>.</td></tr>
   <tr><td>Purchase Price</td><td>What you pay the supplier for one unit. Filled in on new purchase bills, used to value your stock and to cost things you make.</td></tr>
   <tr><td>Selling Price</td><td>What you charge for one unit. Filled in on new invoices, and shown as the <b>Rate</b> in the list. Type it the same way your invoices work: before GST, unless you make <a href="invoices.html#tax-inclusive">tax-inclusive</a> invoices.</td></tr>
-  <tr><td>MRP (optional)</td><td>The maximum retail price printed on the pack. Picking the product on an invoice copies it onto the line, where you can change it. It prints only when the <a href="invoice-options.html#show-items">MRP column</a> is turned on, and it never changes the rate, the GST or the total.</td></tr>
+  <tr><td>MRP (optional)</td><td>The maximum retail price printed on the pack. Picking the product on an invoice copies it onto the line, where you can change it. It prints only when the <a href="invoice-options.html#show-items">MRP column</a> is turned on, and it never changes the rate, the GST or the total. An MRP typed on a <a href="purchases.html#purchase-items">purchase bill</a> line (or in a purchase CSV) that differs from this one replaces it when the bill is saved.</td></tr>
+  <tr><td>Default discount (optional)</td><td>A discount filled in on the invoice line when you pick this product. See <a href="#default-discount">Default discount</a>.</td></tr>
   <tr><td>GST %</td><td>The GST rate, such as 5 or 18. 0 to 100; blank counts as 0. Since 22 September 2025 most goods are at 5%, 18% or 40%.</td></tr>
   <tr><td>Unit</td><td>Pcs to start. Pcs, Nos, Kg, g, Tonne, Ltr, ml, Mtr, cm, Ft, In, Rft, Sq.ft, Sq.m, Hrs, Day, Week, Month, Year, Visit, Session, Project, Word, Page, Box, Dozen, Pair, Set, Bag, Roll, Bottle, and your own <a href="invoices.html#items">custom units</a>, marked ★.</td></tr>
   <tr><td>Stock Quantity</td><td>Goods only. How many you have now. After this, sales and purchases change it for you; see <a href="#stock">How stock is counted</a>. Left blank, the stock is <b>not counted</b>: the list shows a dash, never <b>Out of Stock</b>, until you type a number, buy it on a purchase bill or sell it.</td></tr>
@@ -92,6 +93,19 @@ export default [
 </table></div>
 <p>Changing a product's price or GST % does not change invoices already made. New invoices use the new figures.</p>
 <div class="note tip"><strong>Something wrong?</strong><p>"Product name is required": fill in the name. "GST % must be between 0 and 100": type just the number, such as 18, not 18% or 0.18.</p><p>A service shows <b>Out of Stock</b> in red: it was saved as Goods (all products made before version 1.10.83 are). Click its pencil, choose <b>Service (no stock)</b> and click ${ui('Update')}.</p></div>
+</section>
+
+<section id="default-discount">
+<h3>Default discount</h3>
+<p>A product you always sell at a discount, such as 10% to everyone or ₹5 off, can carry it. In the product form, type the number in <b>Default discount (optional)</b> and pick <b>%</b> or <b>₹</b> beside it. Leave it blank for no discount.</p>
+<ul>
+  <li>When you pick the product on a new invoice (or scan its barcode), its discount goes into the line's <b>Discount</b> box, with % or ₹. You can still change it on the line.</li>
+  <li>A line where you already typed a discount keeps yours.</li>
+  <li>A ₹ discount is taken off the line's amount, as when you type it on the line.</li>
+  <li>If the Discount column was hidden in Customise, it comes back on, so the discount is never hidden.</li>
+  <li>Changing it does not change invoices already made.</li>
+</ul>
+<p>In <a href="#bulk-edit">Bulk edit</a> and in the Products CSV it is one column, <b>Default Discount</b>: <code>10%</code> for a percent, <code>50</code> for an amount, blank for none.</p>
 </section>
 
 <section id="goods-or-service">
@@ -126,7 +140,7 @@ export default [
 
 <section id="bulk-edit">
 <h2>Bulk edit: changing many products at once</h2>
-<p>Use it when prices go up across the board, after a GST rate change, or to correct stock after counting your shelves. ${ui('Bulk edit')} turns the table into a grid of boxes: <b>Name</b>, <b>HSN/SAC</b>, <b>Purchase price</b>, <b>Selling price</b>, <b>GST %</b>, <b>Unit</b> and <b>Stock</b>.</p>
+<p>Use it when prices go up across the board, after a GST rate change, or to correct stock after counting your shelves. ${ui('Bulk edit')} turns the table into a grid of boxes: <b>Name</b>, <b>HSN/SAC</b>, <b>Purchase price</b>, <b>Selling price</b>, <b>Default discount</b> (<code>10%</code> or an amount), <b>GST %</b>, <b>Unit</b> and <b>Stock</b>.</p>
 <ol class="steps">
   <li><strong>Narrow the list (optional)</strong>Search first, for example by an HSN code, to edit only those products. The search box is locked while you edit.</li>
   <li><strong>Start</strong>Click ${ui('Bulk edit')}.</li>
@@ -166,7 +180,23 @@ export default [
 </ol>
 <p>Each adjustment is kept with its date and reason, listed under the <a href="reports.html#stock">stock report</a> for its month, and counted when that report works out stock on an earlier date. The bin there deletes one and puts the stock back. With the books <a href="backup.html#close-books">closed</a> up to a date, an adjustment on or before it cannot be added or deleted.</p>
 <p>To set many counts at once after counting the shelves, ${ui('Bulk edit')} still works: type the counts in the <b>Stock</b> column. Stock typed in by hand has no date, so the stock report counts it as if it changed today.</p>
-<div class="note info"><p>Stock is one count per product. There are no batches, expiry dates or godowns. Serial numbers can be written on <a href="purchases.html">purchase bill</a> lines. See <a href="limitations.html#stock-limits">Limitations</a>.</p></div>
+<div class="note info"><p>Stock is one count per product, with no godowns. Medicine businesses can keep it by batch too: see <a href="#batches">Batch numbers and expiry dates</a>. Serial numbers can be written on <a href="purchases.html">purchase bill</a> lines. See <a href="limitations.html#stock-limits">Limitations</a>.</p></div>
+</section>
+
+<section id="batches">
+<h2>Batch numbers and expiry dates</h2>
+<p>For medicine shops and distributors: keep stock by batch, see the expiry of each, and sell the batch that expires first. It is off to start. Turn it on in <a href="settings.html#features">Settings → Features</a> (${ui('Batch and expiry')}, under the Products screen) and save. Turned off, nothing about batches shows anywhere, on screen or in print; what you entered stays saved.</p>
+<ol class="steps">
+  <li><strong>Mark the product</strong>Open the product and tick ${ui('Track batches')}. Only products you tick keep batches. A new item bought on a purchase bill with a batch no. is ticked for you.</li>
+  <li><strong>Buy</strong>On a <a href="purchases.html#purchase-items">purchase bill</a>, the line of that product gets <b>Batch no.</b> and <b>Expiry</b> (the month and year on the pack, such as 03/2027); the line's <b>MRP</b> box, if you fill it, is the batch's MRP. Saving adds the quantity to that batch.</li>
+  <li><strong>Sell</strong>On the invoice, the line gets a ${ui('Batch')} list with each batch, its expiry and the stock left. The batch that expires first is picked for you. A delivery challan made from a <a href="invoices.html#sales-orders">sales order</a> does the same, and splits a line across the next batches when one does not have enough (what is left stays Unbatched). An expired batch is marked EXPIRED and asks before it is sold. A batch with its own MRP puts it on the line. If a sale or delivery challan takes more than the batch has left, the line shows <i>Only N left in batch X.</i> (counted in the product's own unit, with every line of the bill on that batch). It is only a warning: the bill still saves. A credit note shows no warning.</li>
+</ol>
+<p><b>Returns and changes.</b> A credit note puts the goods back into the batch on its line (any batch can be chosen), when the line's <b>Condition</b> is Good; a damaged, wrong, used, missing or lost return goes back into no batch. A <a href="purchases.html#purchase-returns">return to the supplier</a> takes them out of the batch they were bought in. Editing, cancelling or deleting an invoice or a purchase bill moves the batch stock exactly as it moves the product's stock.</p>
+<p><b>Delivery challans.</b> A challan takes the goods out of their batch. When it is converted to an invoice, or a sales order's <a href="invoices.html#sales-orders">Invoice the rest</a> takes it in, the invoice lines keep the challan's batch and expiry, so the stock stays where the challan took it (a line sent from two batches becomes two lines; what is still to send is a line of its own). Nothing is taken out twice.</p>
+<p><b>Stock by batch.</b> In the product list, ${ui('Batches')} under the stock opens the product's batches with their expiry and stock. They always add up to the product's stock. Stock you had before turning this on, or typed in by hand, or adjusted, is listed as <b>Unbatched</b>: it can be sold like any batch. The <a href="reports.html#stock">stock report</a> lists the batches under each product too, on any date.</p>
+<p><b>Expiry reminders.</b> The notification bell lists batches that expire within 90 days, and batches that have expired with stock left. Change the 90 days next to the low-stock threshold in <a href="settings.html#stock">Settings</a>.</p>
+<p><b>Printing.</b> An invoice with a batch line prints <b>Batch</b> and <b>Exp.</b> columns. To hide them, untick ${ui('Batch and Exp. columns')} in the invoice's ${ui('Customise')} options.</p>
+<p>A purchase CSV import reads optional <code>Batch</code>, <code>Expiry</code> and <code>MRP</code> columns.</p>
 </section>
 
 <section id="low-stock">
@@ -206,7 +236,7 @@ export default [
 </ol>
 <p><b>From Excel or Vyapar:</b> you can choose an Excel file (<code>.xlsx</code>) instead of a CSV, such as the item list Vyapar exports. If the file has several sheets, pick the one with your items under <b>Sheet</b>.</p>
 <p><b>From Tally:</b> in Tally, go to <b>Gateway of Tally → Export → Masters</b>, choose format <b>XML</b> and export. Choose that <code>.xml</code> file here. Your stock items come in with their HSN, GST rate, unit and price. Stock is not brought in: enter today's stock after the import.</p>
-<p><b>Importing again fills in blanks.</b> A product already in your list is never added twice. If it has empty details (no HSN, no price, no MRP, 0% GST with no HSN, no unit or stock), they are filled in from the file. A detail that already has a value is never changed.</p>
+<p><b>Importing again fills in blanks.</b> A product already in your list is never added twice. If it has empty details (no HSN, no price, no MRP, no default discount, 0% GST with no HSN, no unit or stock), they are filled in from the file. A detail that already has a value is never changed.</p>
 <p>The columns (headings in small or capital letters, in any order; spaces and % do not matter):</p>
 <div class="table-wrap"><table>
   <tr><th>Column heading</th><th>Holds</th></tr>
@@ -217,6 +247,7 @@ export default [
   <tr><td><code>Purchase Price</code> (or <code>Cost</code>)</td><td>What you pay for one unit</td></tr>
   <tr><td><code>Selling Price</code> (or <code>Rate</code>, <code>Price</code>)</td><td>What you charge for one unit</td></tr>
   <tr><td><code>MRP</code> (or <code>M.R.P.</code>, <code>Maximum Retail Price</code>)</td><td>Optional. The printed price on the pack, kept as typed (an MRP already includes tax). Blank or 0: no MRP.</td></tr>
+  <tr><td><code>Default Discount</code></td><td>Optional. The product's <a href="#default-discount">default discount</a>: <code>10%</code> for a percent, <code>50</code> for an amount. Blank or 0: none.</td></tr>
   <tr><td><code>GST %</code> (or <code>GST Rate</code>, <code>Tax %</code>)</td><td>GST rate, such as 18. 0 to 100.</td></tr>
   <tr><td><code>Stock</code> (or <code>Quantity</code>, <code>Opening Stock</code>)</td><td>Opening stock of goods. Leave it blank for a service, or for goods you do not count.</td></tr>
   <tr><td><code>Description</code></td><td>Optional</td></tr>
@@ -224,9 +255,9 @@ export default [
   <tr><td><code>Wholesale price</code> (the level's name + <code>price</code>, or <code>Level 2 price</code>)</td><td>Only read when <a href="settings.html#price-levels">Price levels</a> is on: the product's price for that level. One column per level. The Products export writes them the same way.</td></tr>
 </table></div>
 <p>The sample file looks like this:</p>
-<pre><code>Name,Type,HSN/SAC,Unit,Purchase Price,Selling Price,MRP,GST %,Stock,Description,Barcode
-Demo A4 Paper Ream 75 GSM,Goods,4802,Nos,220,280,340,18,50,Sample goods row - replace with your own,
-Demo Printing service,Service,998912,Page,,5,,18,,Sample service row - a service has no stock,</code></pre>
+<pre><code>Name,Type,HSN/SAC,Unit,Purchase Price,Selling Price,MRP,Default Discount,GST %,Stock,Description,Barcode
+Demo A4 Paper Ream 75 GSM,Goods,4802,Nos,220,280,340,5%,18,50,Sample goods row - replace with your own,
+Demo Printing service,Service,998912,Page,,5,,,18,,Sample service row - a service has no stock,</code></pre>
 <p>Products you already have (same name, any capitals) are skipped, and so are repeats inside the file, so importing the same file twice is safe. The CSV saved by the ${ui('CSV')} button above the list uses the same columns, so you can export, edit in Excel and import into another copy of the app.</p>
 <div class="note info"><p><b>Old invoices</b> are imported somewhere else: on the Dashboard, with ${ui('Import / export CSV')}, which has its own template. See <a href="dashboard.html#csv">Importing and exporting invoices as CSV</a>. The link at the bottom of the import window goes there too.</p></div>
 <div class="note tip"><strong>Something wrong?</strong><p>A row is listed as a problem, such as "Row 4 (Tea): GST % must be 0 to 100" or "Type must be Goods or Service": fix that row in the file and choose it again (the rows already imported are skipped). Nothing is read: the file is not a plain CSV, or the headings are not in the first row. An <code>.xlsx</code> file renamed to <code>.csv</code> does not work. See <a href="troubleshooting.html#csv-import">A CSV import did not work</a>.</p></div>
@@ -264,7 +295,8 @@ Demo Printing service,Service,998912,Page,,5,,18,,Sample service row - a service
   <tr><td>A4 sheet, 24 labels (64 x 34 mm)</td><td>3 across, 8 down</td></tr>
   <tr><td>Thermal roll, 50 x 25 mm</td><td>A label printer: one label per page. Choose the 50 x 25 mm label size in the printer's own settings too.</td></tr>
 </table></div>
-<p>Each label shows the business name and price if chosen, the item name, the barcode (Code 128, which every scanner reads) and its digits under it.</p>
+<p>Each label shows the business name and price if chosen, the item name, the barcode and its digits under it. A code of exactly 13 digits whose last digit is a correct GS1 check digit (the code on branded goods) prints as <b>EAN-13</b>; every other code prints as Code 128. Every scanner reads both, and both scan as the same digits.</p>
+<p id="barcode-law">GST law does not require barcodes. The app's own codes (Make one) are Code 128, for your own shop. If you sell through retail chains or supermarkets, they will ask for GS1 codes: get them from GS1 India and type them into each product's <b>Barcode</b> box, and the app prints them as EAN-13.</p>
 <div class="note tip"><strong>Labels a little off the sheet?</strong><p>Print one sheet on plain paper first and hold it against a label sheet. If it is shifted or smaller, the print window's scale is not 100% or its margins are not None.</p></div>
 </section>
 
@@ -274,6 +306,7 @@ Demo Printing service,Service,998912,Page,,5,,18,,Sample service row - a service
 <p>Turn it on first: <a href="settings.html#features">Settings → Features</a>, tick ${ui('Manufacturing (bill of materials)')} and save. It is off to start, and turning it off again hides it without deleting anything. Once on, you get:</p>
 <ul>
   <li>a <b>Made here (from raw materials)</b> tick in the product form, for its <a href="#bill-of-materials">bill of materials</a>;</li>
+  <li>a <b>Kit: sell from its items</b> tick beside it, for <a href="#kits">kits</a> you sell without making them first;</li>
   <li>a ${ui('Make')} button at the top of Products, to <a href="#make-production">record production</a>;</li>
   <li>a <a href="#production-list">Production</a> list under the product table.</li>
 </ul>
@@ -300,7 +333,7 @@ Demo Printing service,Service,998912,Page,,5,,18,,Sample service row - a service
 <p>Each time a batch is finished, record it so stock stays right.</p>
 <ol class="steps">
   <li><strong>Open Make</strong>Click ${ui('Make')} at the top of Products. The window is <b>Make (record production)</b>.</li>
-  <li><strong>Product made</strong>Choose the product. Only products with a raw materials list are offered.</li>
+  <li><strong>Product made</strong>Choose the product. Only products with a raw materials list are offered (not <a href="#kits">kits</a>).</li>
   <li><strong>Quantity made</strong>How many you made, in the product's unit.</li>
   <li><strong>Date</strong>Today to start. Change it if you are recording a batch made earlier.</li>
   <li><strong>Note (optional)</strong>Anything to remember, such as "Batch 12".</li>
@@ -309,6 +342,21 @@ Demo Printing service,Service,998912,Page,,5,,18,,Sample service row - a service
 </ol>
 <p>If a raw material would go below zero, it is shown in red with a warning, and saving asks <b>Not enough raw materials in stock</b>; ${ui('Save anyway')} goes ahead. That is fine when you record production late and have not entered the purchase bill yet.</p>
 <div class="note tip"><strong>Something wrong?</strong><p><b>No product has a raw materials list yet.</b>: give a product its <a href="#bill-of-materials">raw materials</a> first.</p><p>"Quantity made must be more than 0" or "Enter the date it was made": fill in those boxes. A message naming a product and a raw material means its list has a problem; open that product and fix the list.</p><p>"Could not save production, nothing was changed.": try again; if it keeps happening, see <a href="troubleshooting.html#saving">Saving and working in the app</a>.</p></div>
+</section>
+
+<section id="kits">
+<h3>Kits: sell from their items</h3>
+<p>A kit is a set you sell as one product but keep in stock as its separate items: a school kit of 10 pencils, 5 erasers and 4 notebooks, a gift hamper, a puja set. You do not make kits in advance; when you sell one, its items come out of stock.</p>
+<ol class="steps">
+  <li><strong>Turn on manufacturing</strong>The tick is in the product form while ${ui('Manufacturing (bill of materials)')} is on in <a href="settings.html#features">Settings → Features</a>.</li>
+  <li><strong>Add the items</strong>Each item is a normal product with its stock (pencil, eraser, notebook).</li>
+  <li><strong>Add the kit</strong>${ui('Add Product')}, type its name, selling price, HSN and GST, and tick ${ui('Kit: sell from its items')}. A box opens: <b>Items in 1 kit</b>.</li>
+  <li><strong>List the items</strong>Choose each item and how many go in one kit. ${ui('Add item')} adds a line. <b>Cost per kit</b> shows the items' purchase prices times those quantities. Click ${ui('Save')}.</li>
+  <li><strong>Sell it</strong>Pick the kit on an invoice or delivery challan like any product. The line keeps the kit's price and GST; saving takes each item out of stock (2 kits: 20 pencils, 10 erasers, 8 notebooks).</li>
+</ol>
+<p>A kit has no stock of its own. The Products list shows how many kits the items' stock allows (<b>4 kits</b> when only 18 notebooks are left), and so does the product list on a new invoice. Items with no stock entered do not limit it. The items' own low-stock and out-of-stock messages work as usual.</p>
+<p>Cancelling, editing or deleting the invoice puts the items back exactly as for any product, and a credit note for the kit puts its items back (a damaged return does not). An invoice keeps the items the kit had when you sold it, so changing the kit's list later changes only new sales. Profit counts the kit at its purchase price, or at its items' cost when it has none.</p>
+<p>If an item keeps batches, a kit takes it from its <b>Unbatched</b> stock, not from a batch. A kit cannot be an item of another kit.</p>
 </section>
 
 <section id="mfg-example">

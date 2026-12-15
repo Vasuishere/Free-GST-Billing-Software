@@ -730,6 +730,386 @@ and confirm the browser opens on `http://localhost:47371` with no warning.
 
 ---
 
+## ERR-122 - "Invalid string length": the app shows nothing once invoices hold big pictures
+
+**Version:** every version up to v1.10.89 - fixed in v1.10.90
+**Reported by:** a user's errors.log, 15 Dec 2026 (it worked before, then every screen with invoices failed)
+
+**Symptom.** errors.log fills with `RangeError: Invalid string length` at
+`JSON.stringify` from `GET /api/bills`; the Dashboard, Cash & bank and every
+screen that needs invoices show nothing.
+
+**Cause.** Every saved invoice keeps its own copy of the business logo,
+signature and stamp (`data.profile`). A signature or stamp is kept up to 1024
+pixels as PNG, a few MB for a photo. The invoice list is sent as one string,
+and above about 536 million characters Node.js cannot make it. It grows with
+every invoice saved after the picture was added, so it breaks one day without
+any change.
+
+**Rule.** Nothing that is the same in every record is copied into every record.
+No list may depend on one string holding all of it.
+
+**For users on v1.10.89 and earlier, without an update:**
+`scripts/support/shrink-invoice-pictures.ps1` makes the logo, signature and stamp
+inside each file smaller (400 pixels), with a copy of each changed file first.
+Tested: 105 invoices, 944 MB down to 23 MB, everything else unchanged.
+
+**Fix (v1.10.90).** A picture is kept once, in `data/pictures/<hash>`, and a
+saved record holds only its address `/api/pictures/<name>` (`src/utils/pictureStore.js`,
+applied in `writeJSON` for every records folder except the live business). Old
+books are moved over by themselves on the first start, file by file: a file is
+rewritten only when putting its pictures back gives exactly the record it was.
+The daily copies made before are slimmed the same way. `GET /api/bills` is sent
+one invoice at a time. Uploaded pictures are made small in the browser
+(`src/utils/shrinkPicture.js`, no size refusals). Export files carry a
+`pictures` map. A 5xx now shows on screen with Copy details / Report
+(`ApiProblemBanner.jsx`), with the server's one-line reason. Tested: 130
+invoices with a 4.4 MB stamp, 572 MB -> 584 KB, list 64 KB; 5,000 invoices with
+their own logo copy, 647 MB -> 22 MB, list 4.3 MB in 0.08 s after a one-time
+20 s move.
+
+**Guard.** `scripts/picture-store-test.mjs` (in `test:unit`): a picture saved
+once, old books moved exactly with a damaged file left alone, export pictures
+checked against their names, the backup keep rule.
+
+## ERR-121 - The backup ZIP was up to 30 times too big, and held a private key
+
+**Version:** up to v1.10.89 - fixed in v1.10.90
+**Reported by:** found while fixing ERR-120 (13 Dec 2026)
+
+**Symptom.** "Back up now" took 72 seconds and made an 80 MB ZIP of books that
+are about 1 MB. The same before every Windows ZIP update and every restore.
+
+**Cause.** The scripts zipped all of `data/`, with the 30 daily copies in
+`data/backups`. They also took `data/phone-access` (this PC's HTTPS private key
+and the paired phones), which server.js keeps out of its own backups because a
+backup travels.
+
+**Rule.** Whatever copies the books uses the list in server.js `NOT_BACKED_UP`.
+A restore leaves those items in place: never wipe all of `data/`.
+
+**Guard.** scripts/backup-script-test.mjs runs the real Windows backup and
+restore on throwaway books and checks what is in the ZIP and what stays.
+
+## ERR-120 - "Back up now" gave no progress, forgot itself, and named the wrong folder
+
+**Version:** v1.10.88 and v1.10.89 - fixed in v1.10.90
+**Reported by:** the maintainer, 13 Dec 2026 ("it should ask or show where it is
+backing up and progress bar, I close it and open and again it is showing to
+backup")
+
+**Symptom.** The bell said only "Backing up...". Closed and opened again, it
+offered "Back up now" as if nothing was running, and a second click would start
+a second backup. At the end it said Documents/FreeGSTBill Backups, but the ZIP
+was in the `backups` folder next to the books.
+
+**Cause.** "Busy" was kept in the bell's own component, which is gone when the
+bell closes. The folder in the message was fixed text, while the script picks
+another folder when Windows blocks Documents (Controlled folder access).
+
+**Rule.** A job that outlives a window is kept on the server and in a module,
+never in the window. Never name a place the code did not get back from the job.
+
+**Guard.** scripts/backup-script-test.mjs checks the lines the app reads (folder,
+percent, file). `/backups/` is in .gitignore: in a source copy real books land there.
+
+## ERR-119 - The Dashboard showed for seconds before the Welcome window
+
+**Version:** up to v1.10.88 - fixed in v1.10.89
+**Reported by:** the release gate (the smoke test stopped at its first reload)
+
+**Symptom.** On a new install on a slow PC the app opened on the Dashboard, and
+a few seconds later the Welcome window replaced it, with anything already typed.
+
+**Cause.** The app drew its normal screens while it was still asking the server
+for the profile, which decides whether the welcome is needed.
+
+**Rule.** Never draw a screen that the answer being waited for may replace. A
+browser that has not been through the welcome shows "Opening your books..."
+until the profile is there.
+
+**Guard.** tests/smoke.mjs `dismissFirstRun` waits for the welcome or the app
+before it goes on, against the real packaged build with empty books.
+
+## ERR-118 - A business just opened showed the shared invoice number
+
+**Version:** v1.10.79 to v1.10.88 (rare), likelier with v1.10.89's change-over - fixed in v1.10.89
+**Reported by:** the smoke test, before release
+
+**Symptom** - the first New Invoice of a business with its own numbering showed
+the shared series' number and kept it. Saved, it would have counted as typed.
+
+**Cause** - the state updater compared the shown number with a ref that the next
+line had already changed. React runs an updater at once or later, so it only
+failed when another update was waiting.
+
+**Rule** - never read a ref inside a state updater when the same code changes it;
+copy it to a const first.
+**Guard** - "v79 #95" in `tests/smoke.mjs`.
+
+---
+
+## ERR-117 - Insert preset was blank on every new invoice
+
+**Version:** up to v1.10.88 - fixed in v1.10.89
+**Reported by:** the maintainer
+
+**Symptom** - Terms & notes: pick a business type under Insert preset, open New
+Invoice again, and it says "Pick a business type" with the old terms.
+
+**Cause** - v1.10.88 kept the choice with the saved invoice and the draft only.
+A blank new invoice read the starting template and never the preset.
+
+**Rule** - a list that fills in a new invoice remembers its last choice for that
+business, and the box beside it starts with the same wording the list names.
+**Guard** - `startTermsOf` checks in `scripts/businesstype-test.mjs`.
+
+---
+
+## ERR-116 - Found in the review of v1.10.89, before it shipped
+
+Four mistakes in that week's own work, none of them seen by a user:
+
+- The ERR-112 fix kept one width per word and left edge, so an item name whose
+  first word was also in its description printed squeezed, on every PC. The
+  test PDFs never had the same word twice. Now matched on the line too.
+- Switching business with New Invoice open mixed one business's name with the
+  other's terms, GST switch and design.
+- Adding a bank account also saved a half-typed GSTIN, which looked like a new
+  business and reset the type and print style.
+- Old invoices took the new item text size when opened.
+- (second review) Terms picked on one business's half-written invoice, after
+  another business was opened, became that other business's starting terms. A
+  setting kept per business is saved under the invoice's business (`optionsBiz`),
+  not the one on screen.
+
+**Rule** - a change to how everything is drawn is tested on an invoice that
+repeats its words (name, description, terms), old and new side by side.
+**Guard** - `widthOnLine` checks in `scripts/invoice-fit-test.mjs`; an
+independent review before every release stays a must.
+
+---
+
+## ERR-115 - A freelancer saw Delivery charges
+
+**Version:** v1.10.83 to v1.10.88 - fixed in v1.10.89
+**Reported by:** the maintainer, 13 Dec 2026
+
+**Symptom** - business type Freelancer, but New Invoice showed HSN/SAC, Nos and
+the Delivery charges button.
+**Cause** - Goods / Services was remembered from the last invoice, so one click
+on Goods changed every later invoice. Hiding the button depended on that
+choice, not on the business type.
+**Rule** - what a screen shows follows the business type; a choice made on one
+invoice never changes it. Every hidden option has a tick in Settings.
+**Guard** - `scripts/invoice-start-test.mjs`, `scripts/business-settings-test.mjs`.
+
+---
+
+## ERR-114 - The smoke test ran on the maintainer's real books
+
+**Version:** the development tree only, until v1.10.89 (users are not affected)
+**Reported by:** found on 13 Dec 2026
+
+**Symptom** - `node tests/smoke.mjs` in the repo added two test purchases and two test products to the real books, then removed them (4 lines stay in the edit history). The PIN lock stopped the rest.
+**Cause** - without APP_URL it started server.js on the repo's own data/ folder. The installed app was open on those books, so the server printed that app's address, and the test used it.
+**Rule** - a test that writes runs only on a copy with its own books: APP_URL is required, and books with any bill, client, purchase or product are refused.
+**Guard** - `testApp()` in tests/smoke.mjs stops before the first write; `npm test` runs the unit tests only.
+
+---
+
+## ERR-113 - Saving an old invoice again changed its bank details
+
+**Version:** v1.10.18 - v1.10.88 · fixed in v1.10.89
+**Reported by:** found while checking #290
+
+**Symptom** - after the bank details changed in Settings, an old invoice saved again printed the old bank, then the new one the next time it was opened.
+**Cause** - the frozen copy (`paymentAccountSnapshot`) was kept only when its id equalled `selectedAccountId`. That is empty unless an account was picked by hand, so every save took today's details, after the PDF was drawn.
+**Rule** - a saved invoice's bank details change only when the user asks (another account, or "Use the details now in Settings"). A duplicate or conversion drops the frozen copy.
+**Guard** - by hand: save an invoice, change the account number in Settings, save the invoice again: the number stays, and the button changes it.
+
+---
+
+## ERR-112 - Letters overlap in the PDF; bold text extra heavy
+
+**Version:** every version with html2canvas PDFs - v1.10.88 · fixed in v1.10.89
+**Reported by:** #290
+
+**Symptom** - labels such as DATED or REFERENCE NO. with letters on top of each other and a gap after M; bold figures in a very heavy type, sitting higher than their label. Only on some PCs.
+**Cause** - two things a developer's PC may hide. (1) Where the browser rounds each small letter to whole pixels (font smoothing off, some Firefox set-ups), the rounding is enlarged with the PDF. (2) `<strong>` inside weight-600 text asks for 900. Windows has no Helvetica, so it uses Arial, whose 900 is Arial Black. A PC with Helvetica installed never shows this.
+**Rule** - capture only through utils/invoiceCanvas.js, never html2canvas directly. No weight above 700 in the ruled designs.
+**Guard** - scripts/invoice-fit-test.mjs (letterFit, and no direct html2canvas import); by hand: Firefox with `gfx.font_rendering.cleartype_params.rendering_mode` = 2 and the invoice font set to Arial, save a Tally PDF.
+
+---
+
+## ERR-111 - Inner table lines twice as thick as the outer ones in the PDF (Boxed, Tally)
+
+**Version:** v1.10.73 (the ruled designs) - v1.10.88 · fixed in v1.10.89
+**Reported by:** #290 (line thickness; the same report's "letters overlap" is ERR-112)
+
+**Symptom** - the lines between cells printed thicker than the frame.
+**Cause** - the tables use border-collapse, so on screen two cells share one line. html2canvas does not collapse: it draws each cell's own border, side by side.
+**Rule** - never judge a ruled table by the screen; open the saved PDF. Every html2canvas capture of an invoice passes its copy through `singleTableLines` (utils/invoiceFit.js).
+**Guard** - review (`grep html2canvas(`: InvoiceGenerator, billPdf, Dashboard); by hand: a Tally PDF, all lines the same.
+
+---
+
+## ERR-110 - Bank accounts "not saving" / gone after switching business
+
+**Version:** multi-business (v1.4) - v1.10.88 · fixed in v1.10.89
+**Reported by:** #151
+
+**Symptom** - a bank account added in Settings was missing later, or an invoice opened again printed the old bank details.
+**Cause** - a business lives twice: profile.json (the open one) and profiles/<id>.json (Your businesses). Settings saved only the first. Switching in the sidebar opened the second, older copy and wrote it over the first; a saved invoice also reads the second. Also: the account buttons said "Account added" even when the save failed, and the rest of the app kept the old accounts until a reload.
+**Rule** - POST /api/profile keeps the copy in step. A switch goes only through `switchBusiness` (store.js): it keeps the open business first, then reads the other one fresh. Never write a business from a list loaded earlier. A success message only after the save answered.
+**Guard** - scripts/hidden-company-test.mjs (the copy follows a save; a hidden business's does not without its key); by hand: add an account, switch away and back in the sidebar.
+
+---
+
+## ERR-109 - Business type, features and print style were shared by every business
+
+**Version:** v1.10.83 - v1.10.88 · fixed in v1.10.89
+**Reported by:** #279
+
+**Symptom** - choosing a type for the second business changed the first one's menu, print style and terms.
+**Cause** - the settings were one set of browser keys, whatever business was open.
+**Rule** - a setting about the business belongs to the business: list its key in utils/bizKeys.js. Screens keep reading the plain key; businessSwitch.js changes the values over.
+**Guard** - scripts/business-settings-test.mjs.
+
+---
+
+## ERR-108 - A supplier typed on a purchase bill was not in Suppliers
+
+**Version:** v1.10.85 - v1.10.88 · fixed in v1.10.89
+**Reported by:** #272
+
+**Symptom** - bills had suppliers, the Suppliers list was empty.
+**Cause** - a bill only kept the name on itself; saving it as a supplier was a separate button.
+**Rule** - entering a party once is enough: saving a bill saves a new supplier too, and the list offers to add the ones on older bills.
+**Guard** - none; by hand: save a bill with a new supplier, open Suppliers.
+
+---
+
+## ERR-107 - Expenses not taken off the balance: the opening balance was dated later
+
+**Version:** v1.10.88 · fixed in v1.10.89
+**Reported by:** #273
+
+**Symptom** - cash and bank balances stayed at the opening amount after adding expenses.
+**Cause** - payments dated before an account's opening balance count as already inside it (right), but nothing said so.
+**Rule** - when a rule leaves a saved entry out of a total, say it at the moment of saving.
+**Guard** - `openingAfter` in utils/accounts.js, checked in scripts/business-settings-test.mjs.
+
+---
+
+## ERR-106 - Imported purchase bills "not there", then "already there (skipped)"
+
+**Version:** v1.10.84 - v1.10.88 · fixed in v1.10.89 (cause from reading the code; not confirmed by the reporter)
+**Reported by:** #278
+
+**Symptom** - an import said it worked but the list stayed empty; deleting all and importing again skipped every bill.
+**Cause** - Purchases opens on the current financial year, so bills of other years were saved but hidden, and stayed when "all" were deleted.
+**Rule** - after adding rows, show them: clear the filters that hide them. A skipped row names what it matched.
+**Guard** - none; by hand: import a bill dated two years ago.
+
+---
+
+## ERR-105 - Signature and stamp missing from invoices with the system-generated note
+
+**Version:** v1.10.88 · fixed in v1.10.89
+**Reported by:** #285, #280
+
+**Symptom** - after the update, the uploaded signature and stamp no longer printed.
+**Cause** - v1.10.88 made the note replace the signatory block in every design. Users who print both lost their stamp.
+**Rule** - never remove something people print without a choice to keep it; an update keeps what each saved setting printed before. Both ways are now offered (`signatureWithNote`, `signatureBlockOn` in utils.js).
+**Guard** - scripts/business-settings-test.mjs.
+
+---
+
+## ERR-104 - "Update available" with no release notes, before the release was out
+
+**Version:** v1.10.80 - v1.10.87 · fixed in v1.10.88
+**Reported by:** the maintainer (5 Dec 2026, release day)
+
+**Symptom** - the app offered "Update available - v1.10.88" with "No release notes available" while v1.10.88 was not released yet (only the version bump was on main).
+**Cause** - ERR-057's fix kept package.json on main as the fallback when the GitHub Releases API can't be read. GitHub allows 60 unauthenticated API calls an hour per internet connection; a connection that used them up (here: a day of release tests on the same PC) got a 403, so the check read main's package.json, which the release commit had already bumped. Update Now then fails ("not on GitHub yet") or installs the old release again.
+**Rule** - the version on offer comes only from the latest release's tag. If the Releases API can't be read, say "could not check" and offer nothing; never guess from main.
+**Guard** - server.js /api/check-update has no fetch of main/package.json (review). Until everyone is on v1.10.88, keep pushing the version bump to main only with the release itself (ERR-057).
+
+---
+
+## ERR-103 - The app stays on a blank / "Loading" screen for some users
+
+**Version:** every version with daily backups (v1.10.31 on) · fixed in v1.10.88
+**Reported by:** the maintainer, from users (3 Dec 2026)
+
+**Symptom** - for some users the app window stays blank (or on Loading) after start-up, mostly the first start of the day; later starts are fine.
+**Cause** - the daily snapshot (server.js runDailyBackup, 5 s after start-up) copied the whole data folder with synchronous fs calls. With big books, a slow disk or an antivirus checking each file, Node answered no request until the copy ended, and the app draws nothing until /api/lock answers (AppLockGate returned null while waiting). Also: anything that threw in main.jsx before createRoot (startMirroring, applyAppLook, startTooltips) left a blank window with no message.
+**Rule** - nothing that can take long runs synchronously in the server (copies use fs.promises, one run at a time, written under .partial and renamed). The first screen never waits in silence: say what it is waiting for. Steps before the first render are wrapped so they can never stop it.
+**Guard** - review: no `copyFileSync` / `copyDirRecursive` on a start-up or timer path in server.js; AppLock shows "Opening your books…" after 1.5 s; main.jsx `safely(...)`. By hand: a large test data folder, start the app, the window shows the app (or the note) at once while the backup runs.
+
+---
+
+## ERR-102 - Restore from a Google Drive backup "gets stuck on Restoring backup"
+
+**Version:** every version with Restore Backup on Windows · fixed in v1.10.87
+**Reported by:** a user by email (28 Nov 2026), after reinstalling
+
+**Symptom** - "Whenever I try to restore the backup, the process gets stuck on 'Restoring backup.'" The button stayed on "Restoring…"; Import Backup did not help (it takes the JSON export, not a ZIP).
+**Cause** - restore-windows.ps1 is started by the server, a background process, and opened its file picker with no owner window, so Windows put the picker behind the app window. The request waits for the script, and the script waited for a picker nobody could see. Also, a ZIP that was not a backup (a Google Drive folder download is a ZIP holding the backup ZIP) was extracted only after the books were wiped.
+**Rule** - a window a background script opens needs a top-most owner, and the page says what it is waiting for. Check what a ZIP holds before replacing anything with it.
+**Guard** - `scripts/restore-script-test.mjs` (in test:unit, Windows) runs the real script via FGSB_RESTORE_ZIP on a backup, a backup inside a folder, a ZIP holding a ZIP and a junk ZIP, and checks the books after each. The picker's position needs a desktop: check by hand from the installed app.
+
+---
+
+## ERR-101 - "Authorized signatory block is not showing in invoice"
+
+**Version:** every version with the Classic / Modern / Minimal styles · fixed in v1.10.87
+**Reported by:** #231
+
+**Symptom** - no "Authorized Signatory" block on the invoice (Classic, Modern, Minimal), while Boxed and Tally showed it.
+**Cause** - InvoicePreview returned nothing for the signature block when neither a signature nor a stamp image was uploaded, though the Signature switch was on.
+**Rule** - a print switch decides whether a block prints; missing optional content (an image) changes what is inside it, never whether it exists.
+**Guard** - the design check (New Invoice preview, demo business has no signature image); by hand: Signature on, no image, every style.
+
+---
+
+## ERR-100 - Totals card: a large amount ran past the card edge (Expenses)
+
+**Version:** v1.10.86 · fixed in v1.10.87
+**Reported by:** #235
+
+**Symptom** - the Expenses totals cards showed ₹2,33,940.00 running past the card on a 1450 px window.
+**Cause** - only .stats-grid-4 cards (Dashboard, Purchases) scaled their amount; other screens kept a fixed 1.5rem and a text box that could not shrink.
+**Rule** - every totals card amount scales with its card (container units) and may wrap inside it; never a fixed size on a value of unknown length.
+**Guard** - the design check (Expenses screen); by hand: an expense of ₹2,00,000 at 1366 px.
+
+---
+
+## ERR-099 - Settings > Print & PDF > Test print: every line printed on top of the previous one
+
+**Version:** v1.10.86 and earlier · fixed in v1.10.87
+**Reported by:** #228
+
+**Symptom** - "The preview and the test print comes in distorted letters" (lines overlapping).
+**Cause** - the A4 preview is shown at half size with CSS zoom, and html2canvas (which made the test print) does not understand zoom; the page was also always an 80 mm strip.
+**Rule** - never photograph an element inside a CSS zoom / transform; capture it at full size (or render from data), and print A4 layouts on A4 pages.
+**Guard** - none automated (needs a printer dialog); by hand: Settings > Print & PDF > Test print with an A4 layout.
+
+---
+
+## ERR-098 - Update / Create Backup: "Could not find file 'FreeGSTBill Backups'"
+
+**Version:** every Windows version before v1.10.87 · fixed in v1.10.87
+**Reported by:** #225 (Windows 11, Setup copy on 1.10.84)
+
+**Symptom** - "Update failed - New-Item : Could not find file 'FreeGSTBill Backups'. At ...\_system\update-windows.ps1:49".
+**Cause** - [Environment]::GetFolderPath('MyDocuments') is empty when Documents is missing or redirected (OneDrive), so the backup folder became a bare relative name.
+**Rule** - never build a user folder from one known-folder call: try known folder, USERPROFILE\Documents, then a folder beside the app; stop with a plain message only if none works.
+**Guard** - PowerShell parse check in release:check; by hand: run the candidate block with an empty MyDocuments.
+
+---
+
 ## ERR-097 - Node.js 26 does not start on minimal Linux (libatomic.so.1 missing)
 
 **Version:** caught while building v1.10.86 (moving Linux to Node.js 26), never released

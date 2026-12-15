@@ -10,9 +10,11 @@
 //
 // Pure functions only (no fetch / React), so scripts/csv-test.mjs can test them.
 import { excelSerialToIso } from './xlsxRead.js';
-import { purchaseTotals } from './purchaseOrders.js';
+import { purchaseTotals, lineDiscountFields } from './purchaseOrders.js';
+import { parseExpiry } from './batches.js';
+import { kitLineFields } from './manufacturing.js';
 import {
-  computeInvoiceTotals, stockEffect, toCsvLine, INVOICE_TYPES, getStateCode,
+  computeInvoiceTotals, GST_SPLIT_EXACT, stockEffect, toCsvLine, INVOICE_TYPES, getStateCode,
   stateNameForCode, resolveLineDiscount, spreadBillDiscount, clientKey,
 } from '../utils.js';
 
@@ -302,7 +304,8 @@ export function salesCsvToBills(text, { profile = {}, products = [], adjustStock
         quantity, unit: r.unit || product?.unit || 'Nos', rate, discount, discountType: 'fixed',
         taxPercent, cessPercent,
         // Linked to the product only when stock is to follow these bills.
-        ...(adjustStock && product ? { productId: product.id } : {}),
+        // v1.10.88 (#244) - a kit's items, so they leave stock instead.
+        ...(adjustStock && product ? { productId: product.id, ...(kitLineFields(product).kitItems ? kitLineFields(product) : {}) } : {}),
       });
     });
     if (bad) continue;
@@ -337,7 +340,7 @@ export function salesCsvToBills(text, { profile = {}, products = [], adjustStock
     const billDiscount = toNum(head.billDiscount, 0);
     if (!Number.isFinite(billDiscount) || billDiscount < 0) { fail('Bill Discount must be a number, 0 or more.'); continue; }
     const invoiceOptions = {
-      showGST, showPlaceOfSupply: showGST, currency: 'INR', showRoundOff: yes(head.roundOff),
+      showGST, showPlaceOfSupply: showGST, currency: 'INR', showRoundOff: yes(head.roundOff), gstSplit: GST_SPLIT_EXACT,
       ...(billDiscount > 0 ? { invoiceDiscountType: 'fixed', invoiceDiscountValue: billDiscount } : {}),
       ...(billDiscount > 0 && yes(head.billDiscountBeforeGst) ? { invoiceDiscountBeforeGst: true } : {}),
     };
@@ -429,9 +432,10 @@ export function billsToSalesCsv(bills) {
 
 // -------------------------------------------------------------- purchases --
 
+// v1.10.88 (#255) - MRP, Discount Percent and Discount Amount (all optional).
 export const PURCHASE_COLUMNS = [
   'Invoice Number', 'Invoice Date', 'Supplier Name', 'Supplier GSTIN', 'Supplier Address',
-  'Item Name', 'HSN/SAC', 'Quantity', 'Rate', 'GST %', 'Cess %', 'Inter-state', 'Payment Status', 'Note',
+  'Item Name', 'HSN/SAC', 'Quantity', 'Rate', 'MRP', 'Discount Percent', 'Discount Amount', 'GST %', 'Cess %', 'Inter-state', 'Payment Status', 'Note',
 ];
 const PURCHASE_FIELDS = {
   invoiceNumber: ['Invoice Number', 'Invoice No', 'Bill No', 'Bill Number', 'Number', 'Supplier Invoice No'],
@@ -448,7 +452,21 @@ const PURCHASE_FIELDS = {
   interstate: ['Inter-state', 'Interstate', 'IGST', 'Inter State'],
   paymentStatus: ['Payment Status', 'Status', 'Paid'],
   note: ['Note', 'Notes', 'Remarks'],
+  // v1.10.88 (#229) - optional; not in the template or the export, read when a file has them.
+  batch: ['Batch', 'Batch No', 'Batch No.', 'Batch Number'],
+  expiry: ['Expiry', 'Expiry Date', 'Exp', 'Exp.', 'Exp Date'],
+  // v1.10.88 (#255) - optional; in the template and the export too. A header
+  // like "Disc %" is read as the percent (see percentHeaders).
+  mrp: ['MRP', 'Max Retail Price', 'Maximum Retail Price'],
+  discountPercent: ['Discount Percent', 'Disc Percent', 'Discount Rate', 'Disc Rate', 'Discount Pct', 'Disc Pct'],
+  discountAmount: ['Discount Amount', 'Disc Amount', 'Discount Amt', 'Disc Amt', 'Discount', 'Disc', 'Discount Rs'],
 };
+// Headers lose their % when matched ("Discount %" reads as "Discount"), so a
+// discount header with a % in it is renamed "Discount Percent" first (in the
+// rows above the data: the header is among the first 8).
+const PERCENT_HEAD = /^\s*disc(ount)?\.?\s*(%|\(%\)|in %)\s*$/i;
+const percentHeaders = (input) => parseCsvOrRows(input).map((r, i) => (i < 8 && Array.isArray(r)
+  ? r.map((c) => (PERCENT_HEAD.test(String(c ?? '')) ? 'Discount Percent' : c)) : r));
 const PAYMENT_STATUSES = ['Unpaid', 'Partial', 'Paid'];
 
 /**
@@ -457,12 +475,12 @@ const PAYMENT_STATUSES = ['Unpaid', 'Partial', 'Paid'];
  * supplier GSTIN or name, same invoice number) is skipped.
  * `inferInterstate(gstin)` (optional) fills Inter-state when the column is blank.
  */
-export function purchaseCsvToRecords(text, { profile = {}, existing = [], inferInterstate = null } = {}) {
-  const { records, colOf } = rowsToRecords(text, PURCHASE_FIELDS);
+export function purchaseCsvToRecords(input, { profile = {}, existing = [], inferInterstate = null } = {}) {
+  const { records, colOf } = rowsToRecords(percentHeaders(input), PURCHASE_FIELDS);
   const errors = [];
   // v1.10.86 (#213) - say why, and what to do.
-  if (wholeFileProblem(text, records, colOf, null)) {
-    return { purchases: [], errors: [emptyImportMessage(text)], skipped: [], warnings: [] };
+  if (wholeFileProblem(input, records, colOf, null)) {
+    return { purchases: [], errors: [emptyImportMessage(input)], skipped: [], warnings: [] };
   }
   const order = dateOrderNote(records.map((r) => r.date));
   if (order.error) return { purchases: [], errors: [order.error], skipped: [], warnings: [] };
@@ -505,7 +523,23 @@ export function purchaseCsvToRecords(text, { profile = {}, existing = [], inferI
       if (![quantity, rate, taxPercent, cessPercent].every((v) => Number.isFinite(v) && v >= 0) || taxPercent > 100) {
         fail(`row ${r._line}: quantity, rate, GST % and cess % must be numbers, 0 or more.`); bad = true; break;
       }
-      items.push({ name: r.itemName, hsn: r.hsn || '', quantity, rate, taxPercent, cessPercent });
+      const expiry = parseExpiry(r.expiry);
+      if (expiry === null) { fail(`row ${r._line}: expiry "${r.expiry}" is not a month and year (use MM/YYYY, for example 03/2027).`); bad = true; break; }
+      // v1.10.88 (#255) - MRP on any line; a discount off the line, before GST,
+      // as the purchase form takes it (#171): a percent, else an amount. When a
+      // file has both (one worked out from the other), the percent is used.
+      const mrp = toNum(r.mrp, 0);
+      const discPct = toNum(r.discountPercent, 0);
+      const discAmt = toNum(r.discountAmount, 0);
+      if (![mrp, discPct, discAmt].every((v) => Number.isFinite(v) && v >= 0)) {
+        fail(`row ${r._line}: MRP and discount must be numbers, 0 or more.`); bad = true; break;
+      }
+      if (discPct > 100) { fail(`row ${r._line}: Discount Percent cannot be more than 100.`); bad = true; break; }
+      if (!(discPct > 0) && discAmt > quantity * rate + 0.005) { fail(`row ${r._line}: Discount Amount is more than quantity x rate.`); bad = true; break; }
+      const discount = discPct > 0 ? { discount: discPct, discountType: 'percent' } : { discount: discAmt, discountType: 'fixed' };
+      items.push({ name: r.itemName, hsn: r.hsn || '', quantity, rate, taxPercent, cessPercent,
+        ...lineDiscountFields(discount), ...(mrp > 0 ? { mrp } : {}),
+        ...(r.batch ? { batch: r.batch } : {}), ...(r.batch && expiry ? { expiry } : {}) });
     }
     if (bad) continue;
     // Same arithmetic as the purchase form (v1.10.85: the shared purchaseTotals).
@@ -543,7 +577,13 @@ export function purchasesToCsv(purchases) {
     for (const it of p.items || []) {
       lines.push(toCsvLine([
         p.invoiceNumber || '', p.date || '', p.supplierName || '', p.supplierGstin || '', p.supplierAddress || '',
-        it.name || '', it.hsn || '', Number(it.quantity) || 0, Number(it.rate) || 0, Number(it.taxPercent) || 0,
+        it.name || '', it.hsn || '', Number(it.quantity) || 0, Number(it.rate) || 0,
+        // #255 - the line's own discount as it was typed (% or rupees); the share
+        // of a discount on the whole bill is not a column, so it is left out.
+        Number(it.mrp) > 0 ? Number(it.mrp) : '',
+        it.discountType === 'percent' && Number(it.discount) > 0 ? Number(it.discount) : '',
+        it.discountType !== 'percent' && Number(it.discount) > 0 ? Number(it.discount) : '',
+        Number(it.taxPercent) || 0,
         Number(it.cessPercent) || 0, p.interstate ? 'Yes' : 'No', p.paymentStatus || 'Unpaid', p.note || '',
       ]));
     }
@@ -559,7 +599,8 @@ export const SALES_TEMPLATE = [
 ].join('\n');
 export const PURCHASE_TEMPLATE = [
   toCsvLine(PURCHASE_COLUMNS),
-  toCsvLine(['SUP/552', '2026-10-03', 'Gupta Steel', '27AAACG1234K1Z2', 'Bhosari, Pune', 'Steel rod 8mm', '7214', 100, 60, 18, 0, 'No', 'Unpaid', '']),
+  toCsvLine(['SUP/552', '2026-10-03', 'Gupta Steel', '27AAACG1234K1Z2', 'Bhosari, Pune', 'Steel rod 8mm', '7214', 100, 60, '', '', '', 18, 0, 'No', 'Unpaid', '']),
+  toCsvLine(['SUP/552', '2026-10-03', 'Gupta Steel', '27AAACG1234K1Z2', 'Bhosari, Pune', 'Hacksaw blade', '8202', 10, 50, 75, 10, '', 18, 0, 'No', 'Unpaid', '']),
 ].join('\n');
 
 // #170 - items of imported invoices that are not yet in Products become

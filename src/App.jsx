@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
-import { Home, FileText, Settings, Plus, Users, Package, BarChart3, Wallet, RefreshCw, Receipt, BookOpen, Moon, Sun, Download, X, ShoppingCart, ChevronDown, Building2, Pencil, HelpCircle, Search, Command, Bell, Calculator, Menu, Heart, Banknote, ClipboardList } from 'lucide-react';
-import { getAllProfilesWithHidden, saveProfile, getEnabledModules, getMenuOrder, getMenuHidden, getMenuDots, onMenuChanged, getAllBills, getAllProducts, getAllRecurring, getStockAlertSettings, runUpdateNow, getLockStatus, visibleProfiles, hasHiddenProfiles, openHiddenCompanies, hideCompaniesAgain, isOpenedHidden, DATA_SAVED_EVENT } from './store';
+import { PanelLeftOpen, PanelLeftClose, Home, FileText, Settings, Plus, Users, Package, BarChart3, Wallet, RefreshCw, Receipt, BookOpen, Moon, Sun, Download, X, ShoppingCart, ChevronDown, Building2, Pencil, HelpCircle, Search, Command, Bell, Calculator, Menu, Heart, Banknote, Truck, ClipboardList } from 'lucide-react';
+import { getAllProfilesWithHidden, getProfile, switchBusiness, getEnabledModules, getMenuOrder, getMenuHidden, getMenuDots, onMenuChanged, getAllBills, getAllProducts, getAllRecurring, getStockAlertSettings, runUpdateNow, getLockStatus, visibleProfiles, hasHiddenProfiles, openHiddenCompanies, isOpenedHidden, DATA_SAVED_EVENT } from './store';
 import { isModuleEnabled, localToday, DOCS_URL, trackedStock } from './utils';
 import { isLocalhostOrigin } from './utils/browserApi';
 import { supabase, isSupabaseConfigured, enableSupabaseMode } from './utils/supabaseClient';
@@ -10,8 +10,14 @@ import SidebarMenu, { NavDot } from './components/SidebarMenu';
 import MenuCustomise, { onOpenCustomiseMenu } from './components/MenuCustomise';
 import { hiddenItems } from './utils/menuGroups';
 import { findAttention, menuDots, rollupDot, readFiledMarks, readNewSeen, markNewSeen, NEW_IN } from './utils/attention';
+// v1.10.88 (#229) - expiry reminders, only with Settings -> Features -> Batch and expiry on.
+import { getAllPurchases, getAllDebitNotes } from './store';
+import { batchesOn } from './components/useBatchStock';
+import { ExpiryNotices } from './components/BatchFields';
 import { getPrintSettings } from './utils/printSettings';
-import { notifyUpdate, canAskToNotify, askToNotify } from './utils/updateNotice';
+import { THEME_KEY, THEME_EVENT } from './utils/appLook';
+import { spotlight } from './utils/spotlight';
+import { notifyUpdate, canAskToNotify, askToNotify, shouldAskToUpdate } from './utils/updateNotice';
 // v1.10.4 — Route-level lazy loading. Prior App.jsx synchronously
 // imported all 12 views (~15k LOC combined), so a first-paint on
 // Dashboard downloaded and parsed GSTReturns (1952), InvoiceGenerator
@@ -30,13 +36,16 @@ import Dashboard from './components/Dashboard';
 import InvoiceGenerator from './components/InvoiceGenerator';
 import ToastContainer, { toast } from './components/Toast';
 import UpdateOverlay from './components/UpdateOverlay';
+import { releaseNoteTitles } from './utils/changelog';
 import ErrorBoundary from './components/ErrorBoundary';
+import ApiProblemBanner from './components/ApiProblemBanner';
 import ConfirmModalContainer, { promptAction } from './components/ConfirmModal';
 import WelcomeGuide from './components/WelcomeGuide';
 import { WhatsNewAfterUpdate, SEEN_KEY as WHATS_NEW_SEEN_KEY } from './components/WhatsNewSlides';
 const SettingsView = lazy(() => import('./components/SettingsView'));
 // v1.10.86 - loaded on first Ctrl+K (it carries the How do I… list and the help index).
 const QuickSearch = lazy(() => import('./components/QuickSearch'));
+const QuickAdd = lazy(() => import('./components/QuickAdd'));
 const ClientsView = lazy(() => import('./components/ClientsView'));
 const InventoryView = lazy(() => import('./components/InventoryView'));
 const ReportsView = lazy(() => import('./components/ReportsView'));
@@ -53,16 +62,28 @@ const Step2Requirements = lazy(() => import('./components/enquiry/Step2Requireme
 const Step3Review = lazy(() => import('./components/enquiry/Step3Review'));
 const SupportView = lazy(() => import('./components/SupportView'));
 import { EnquiryProvider } from './context/EnquiryContext';
-import StarBanner from './components/StarBanner';
+import WeeklyAsk from './components/WeeklyAsk';
+import ScreenNews from './components/ScreenNews';
+import { ADD_BUSINESS_KEY } from './utils/settingsIndex';
 import AppFooter from './components/AppFooter';
 import OfflineModeButton from './components/OfflineModeButton';
 import PhonePairButton from './components/PhonePairButton';
 import { isOfflineMode } from './utils/offlineMode';
 import { startView } from './utils/listPrefs';
 import { pathForView, viewForPath } from './utils/routes';
+import { NEW_PURCHASE_KEY, NEW_PURCHASE_EVENT } from './utils/newPurchase';
+import { backupReminder, readBackupCopy, snoozeBackupReminder } from './utils/backupReminder';
+import BackupReminder from './components/BackupReminder';
+// v1.10.88 - more reminders in the bell, each with a switch in Settings -> Features -> Reminders.
+import { findReminders, reminderSignatures, reminderOn, MORE_KINDS } from './utils/attention';
+import { getAllClients, getAllReceipts, getAllBankStatements, getReminderSwitches } from './store';
+import ReminderNotices from './components/ReminderNotices';
 import HelpButton from './components/HelpButton';
-import ActionsMenu from './components/ActionsMenu';
+import GearMenu from './components/GearMenu';
+import LockButton from './components/LockButton';
 import { lockNow } from './utils/appLock';
+import { StartingNote } from './components/AppLock';
+import { takeSettingsOf, onSwitchElsewhere } from './utils/businessSwitch';
 import { PageBarSlots, fitPageBar } from './components/pageBarSlots';
 
 const openDocs = () => window.open(DOCS_URL, '_blank', 'noopener,noreferrer');
@@ -85,6 +106,14 @@ function ViewLoading() {
 }
 
 const MENU_BRAND_KEY = 'gst_menuBrand';
+// v1.10.88 (#260) - Ctrl+Alt+letter: [screen, the feature it needs, its name].
+const ALT_JUMPS = {
+  p: ['inventory', 'inventory', 'Products'],
+  b: ['purchases', 'purchases', 'Purchases'],
+  c: ['cashbook', 'cashBook', 'Cash & bank'],
+  r: ['reports', 'reports', 'Reports'],
+  e: ['expenses', 'expenses', 'Expenses'],
+};
 
 // v1.10.86 - the Control Panel moved into Settings -> App & updates: an old
 // ?view=controlpanel link or a saved gst_currentView opens that tab instead.
@@ -109,7 +138,7 @@ function App() {
       const params = new URLSearchParams(window.location.search);
       const v = params.get('view');
       // v1.10.74 - 'controlpanel' added so ?view=controlpanel deep links work too.
-      const valid = ['dashboard', 'new', 'clients', 'vendors', 'inventory', 'inquiries', 'expenses', 'purchases', 'recurring', 'receipts', 'cashbook', 'reports', 'filing', 'incometax', 'settings', 'controlpanel', 'support'];
+      const valid = ['dashboard', 'new', 'clients', 'vendors', 'inventory', 'inquiries', 'expenses', 'purchases', 'suppliers', 'recurring', 'receipts', 'cashbook', 'reports', 'filing', 'incometax', 'settings', 'controlpanel', 'support'];
       if (v && valid.includes(v)) {
         // Strip the query string so a refresh doesn't keep snapping back to
         // the shortcut target — only the *first* navigation honours it.
@@ -178,9 +207,15 @@ function App() {
     } catch { return null; }
   });
   const [darkMode, setDarkMode] = useState(() => {
-    return localStorage.getItem('freegstbill_theme') === 'dark';
+    return localStorage.getItem(THEME_KEY) === 'dark';
   });
   const [showWelcome, setShowWelcome] = useState(false);
+  // v1.10.89 (ERR-119) - a browser that has not been through the welcome: until
+  // the profile says whether it is needed, the app does not show. On a slow PC
+  // the Dashboard used to be on screen for seconds and was then replaced.
+  const [firstOpen, setFirstOpen] = useState(() => {
+    try { return !localStorage.getItem('freegstbill_onboarded'); } catch { return false; }
+  });
   const [serverDown, setServerDown] = useState(false);
   const [canMigrateLocal, setCanMigrateLocal] = useState(false);
   const [migratingLocal, setMigratingLocal] = useState(false);
@@ -196,6 +231,9 @@ function App() {
   // The user can dismiss a specific version (stored in localStorage) so the
   // banner doesn't keep nagging once they've seen it. A NEW version released
   // after that dismissal will re-show the banner.
+  // v1.10.87 - the screen open now, for the update check (it runs in a timer).
+  const currentViewRef = useRef(currentView);
+  currentViewRef.current = currentView;
   const [updateInfo, setUpdateInfo] = useState(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [notifyAsked, setNotifyAsked] = useState(false);
@@ -214,6 +252,18 @@ function App() {
         if (!cancelled) setUpdateInfo(data);
         // v1.10.84 - and a Windows notification, once per version (if allowed).
         if (!cancelled && data?.updateAvailable && localStorage.getItem('freegstbill_dismissedUpdate') !== data.latest) notifyUpdate(data.latest);
+        // v1.10.87 (maintainer) - the Update window (new features, Update Now,
+        // Remind me later, Skip this version) opens by itself once per opening
+        // of the app; Skip this version stops it for that version. Never over
+        // New Invoice, so it cannot interrupt typing (the menu button stays).
+        if (!cancelled && shouldAskToUpdate(data, {
+          skipped: localStorage.getItem('freegstbill_dismissedUpdate'),
+          askedThisSession: sessionStorage.getItem('fgsb_updateAsked'),
+          view: currentViewRef.current,
+        })) {
+          try { sessionStorage.setItem('fgsb_updateAsked', data.latest); } catch { /* private mode */ }
+          setShowUpdateModal(true);
+        }
       } catch { /* offline — quietly skip */ }
     };
     // First check ~5 seconds after mount so it doesn't fight the initial load.
@@ -227,7 +277,7 @@ function App() {
   // Computed from server data on app boot + every 10 minutes; tucked under a
   // bell icon next to dark-mode toggle in the sidebar. Each section is one
   // click away from the relevant page.
-  const [notifications, setNotifications] = useState({ overdue: [], dueSoon: [], lowStock: [], filings: [], autoFire: null, recurringDue: [] });
+  const [notifications, setNotifications] = useState({ overdue: [], dueSoon: [], lowStock: [], filings: [], autoFire: null, recurringDue: [], expiring: [], expired: [], expiryDays: 90, backup: null });
   const [showNotifs, setShowNotifs] = useState(false);
   // v1.10.86 - "New" dots on screens with new features (utils/attention.js
   // NEW_IN), until each is opened once. A new install (no What's new seen,
@@ -271,24 +321,38 @@ function App() {
     filings: notifications.filings.map(f => f.label || f.id || String(f)).sort().join('|'),
     autoFire: notifications.autoFire?.count > 0 ? `autofire:${notifications.autoFire.count}` : '',
     recurringDue: notifications.recurringDue.map(t => `${t.id}:${t.nextDate}`).sort().join('|'),
+    expiring: notifications.expiring.map(r => `${r.productId}:${r.batch}:${r.qty}`).sort().join('|'),
+    expired: notifications.expired.map(r => `${r.productId}:${r.batch}:${r.qty}`).sort().join('|'),
+    ...reminderSignatures(notifications), // v1.10.88
   }), [notifications]);
 
   // A section counts toward the badge only when it has content AND that
   // content is not the exact thing the user already dismissed.
-  const isLive = (key) => !!notifSignatures[key] && dismissed[key] !== notifSignatures[key];
+  // v1.10.88 - and its kind is switched on (Settings -> Features -> Reminders);
+  // the red dots use this too.
+  const reminderSwitches = getReminderSwitches();
+  const modulesNow = getEnabledModules();
+  const isLive = (key) => reminderOn(key, reminderSwitches, modulesNow) && !!notifSignatures[key] && dismissed[key] !== notifSignatures[key];
 
   const notifTotal = (isLive('overdue') ? notifications.overdue.length : 0)
     + (isLive('dueSoon') ? notifications.dueSoon.length : 0)
     + (isLive('lowStock') ? notifications.lowStock.length : 0)
     + (isLive('filings') ? notifications.filings.length : 0)
     + (isLive('autoFire') ? 1 : 0)
-    + (isLive('recurringDue') ? notifications.recurringDue.length : 0);
+    + (isLive('recurringDue') ? notifications.recurringDue.length : 0)
+    + (isLive('expiring') ? notifications.expiring.length : 0)
+    + (isLive('expired') ? notifications.expired.length : 0)
+    + (notifications.backup ? 1 : 0)
+    + MORE_KINDS.reduce((n, k) => n + (isLive(k) ? notifications[k].length : 0), 0);
 
   // How many sections are currently showing something that could be cleared.
-  const dismissableCount = ['overdue', 'dueSoon', 'lowStock', 'filings', 'autoFire', 'recurringDue']
-    .filter(isLive).length;
+  // v1.10.88 - the backup reminder is quieted for 7 days instead (utils/backupReminder.js).
+  const dismissableCount = ['overdue', 'dueSoon', 'lowStock', 'filings', 'autoFire', 'recurringDue', 'expiring', 'expired', ...MORE_KINDS]
+    .filter(isLive).length + (notifications.backup ? 1 : 0);
+  const clearBackupNote = () => setNotifications(n => ({ ...n, backup: null }));
 
   const markAllNotifsRead = () => {
+    if (notifications.backup) { snoozeBackupReminder(localToday()); clearBackupNote(); }
     const next = { ...dismissed, ...notifSignatures };
     setDismissed(next);
     try { localStorage.setItem(DISMISS_KEY, JSON.stringify(next)); } catch { /* private mode */ }
@@ -311,13 +375,24 @@ function App() {
           getStockAlertSettings().catch(() => ({ enabled: true, threshold: 5 })),
           getAllRecurring().catch(() => []),
         ]);
+        const batches = batchesOn()
+          ? { purchases: await getAllPurchases().catch(() => []), debitNotes: await getAllDebitNotes().catch(() => []) } : null;
+        // v1.10.88 - what the newer reminders need, read only for the kinds switched on.
+        const modules = getEnabledModules();
+        const want = (k) => reminderOn(k, getReminderSwitches(), modules);
+        const [purchases, clients, receipts, statements] = await Promise.all([
+          batches?.purchases || (want('tdsDeposit') || want('tdsReturn') ? getAllPurchases().catch(() => []) : []),
+          want('creditLimit') ? getAllClients().catch(() => []) : [],
+          want('creditLimit') ? getAllReceipts().catch(() => []) : [],
+          want('bankLines') && isModuleEnabled('cashBook', modules) ? getAllBankStatements().catch(() => []) : [],
+        ]);
         if (cancelled) return;
         // Local dates: toISOString() is UTC (yesterday in India until 05:30),
         // while the server stamps lastRecurringAutoFire with its local date.
         const today = localToday();
         const prof = profileRef.current;
-        const { overdue, dueSoon, lowStock, filings, recurringDue } = findAttention({
-          bills, products, stockCfg: stockAlertCfg, templates, profile: prof, filed: readFiledMarks(prof),
+        const { overdue, dueSoon, lowStock, filings, recurringDue, expiring, expired } = findAttention({
+          bills, products, stockCfg: stockAlertCfg, templates, profile: prof, filed: readFiledMarks(prof), batches,
         });
         // Recurring auto-fire breadcrumb — set by server.js processDueRecurring().
         // Only "fresh" (today's) auto-fires count as a notification; older ones
@@ -330,7 +405,11 @@ function App() {
             if (j.value && j.value.date === today && j.value.count > 0) autoFire = j.value;
           }
         } catch { /* fine */ }
-        setNotifications({ overdue, dueSoon, lowStock, filings, autoFire, recurringDue });
+        // v1.10.88 - no backup copy off this computer for 7 days.
+        // (v1.10.88 - unless switched off in Settings -> Features -> Reminders.)
+        const backup = want('backup') ? backupReminder(readBackupCopy(today), today) : null;
+        const more = findReminders({ bills, templates, clients, receipts, purchases, statements, modules, profile: prof });
+        setNotifications({ overdue, dueSoon, lowStock, filings, autoFire, recurringDue, expiring, expired, expiryDays: Number(stockAlertCfg?.expiryDays ?? 90), backup, ...more });
       } catch { /* offline / server down — leave previous counts */ }
     };
     compute();
@@ -351,6 +430,9 @@ function App() {
   // components/QuickSearch.jsx; it reads invoices, clients and products each
   // time it opens.
   const [showPalette, setShowPalette] = useState(false);
+  // v1.10.88 - a window over the current screen (components/QuickAdd.jsx):
+  // { kind: 'receipt', clientName } or { kind: 'client' }.
+  const [quickAdd, setQuickAdd] = useState(null);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
 
   // v1.10.69 - see runUpdateNow() in store.js for why this is no longer a link.
@@ -404,6 +486,7 @@ function App() {
             const p = await supabaseApiFetch('/api/profile');
             if (cancelled) return;
             setProfile(p);
+            setFirstOpen(false);
             if (!p.businessName && !localStorage.getItem('freegstbill_onboarded')) {
               setShowWelcome(true);
             }
@@ -429,12 +512,14 @@ function App() {
           if (!profileLoaded.current) {
             const res = await fetch('/api/profile', { signal: AbortSignal.timeout(8000) });
             if (!res.ok) throw new Error('not ok');
-            profileLoaded.current = true;
             const p = await res.json();
+            profileLoaded.current = true; // only now: a reply cut short is asked again
+            await takeSettingsOf(p); // v1.10.89 (#279)
             setProfile(p);
             if (!p.businessName && !localStorage.getItem('freegstbill_onboarded')) {
               setShowWelcome(true);
             }
+            setFirstOpen(false);
           }
           return;
         }
@@ -489,10 +574,19 @@ function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', darkMode ? 'dark' : 'light');
-    localStorage.setItem('freegstbill_theme', darkMode ? 'dark' : 'light');
+    localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
+    // v1.10.88 - Settings -> Appearance has a Dark mode switch too (utils/appLook.js).
+    window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: darkMode }));
     // v1.10.85 - the Windows Setup's window turns its title bar dark too.
     try { window.chrome?.webview?.postMessage(`theme:${darkMode ? 'dark' : 'light'}`); } catch { /* not the Setup's window */ }
   }, [darkMode]);
+
+  // v1.10.88 - the Dark mode switch in Settings -> Appearance.
+  useEffect(() => {
+    const onTheme = (e) => setDarkMode(!!e.detail);
+    window.addEventListener(THEME_EVENT, onTheme);
+    return () => window.removeEventListener(THEME_EVENT, onTheme);
+  }, []);
 
   // Load all saved business profiles
   useEffect(() => {
@@ -531,7 +625,7 @@ function App() {
   const anyHidden = hasHiddenProfiles(allProfiles);
   const openHidden = async () => {
     setShowProfileMenu(false);
-    const pin = await promptAction({ title: 'Open a hidden company', message: 'Type the PIN of the company you want to open.', inputType: 'password', placeholder: '6 or 8 digits', confirmLabel: 'Open' });
+    const pin = await promptAction({ title: 'Open a hidden business', message: 'Type the PIN of the business you want to open.', inputType: 'password', placeholder: '6 or 8 digits', confirmLabel: 'Open' });
     if (!pin) return;
     try {
       const ids = await openHiddenCompanies(pin.trim());
@@ -540,19 +634,27 @@ function App() {
       const first = visibleProfiles(list).find((p) => p.id === ids[0]);
       if (first) await handleSwitchProfile(first);
     } catch (e) {
-      toast(e?.body?.code === 'wait' ? `Too many wrong tries. Wait ${e.body.wait} seconds.` : 'That PIN does not open a company.', 'error');
+      toast(e?.body?.code === 'wait' ? `Too many wrong tries. Wait ${e.body.wait} seconds.` : 'That PIN does not open a business.', 'error');
     }
   };
 
+  // v1.10.89 - Settings open on one business starts again when the menu, or
+  // another tab, opens another: its form would save the old one over the new.
+  const [switches, setSwitches] = useState(0);
+  useEffect(() => onSwitchElsewhere(async () => {
+    setProfile(await getProfile());
+    setSwitches((n) => n + 1);
+  }), []);
   const handleSwitchProfile = async (bp) => {
-    hideCompaniesAgain(bp.id);
     setShowProfileMenu(false);
-    const loaded = { ...bp };
-    delete loaded.id;
-    delete loaded.hidden;
-    delete loaded.isActive;
-    await saveProfile(loaded);
-    setProfile(loaded);
+    try {
+      const loaded = await switchBusiness(bp);
+      await takeSettingsOf(loaded); // v1.10.89 (#279) - its own type, features, print style and terms
+      setProfile(loaded);
+      setSwitches((n) => n + 1);
+    } catch {
+      toast(`Could not switch to ${bp.businessName}. Nothing was changed; try again.`, 'error');
+    }
   };
 
   // A restart while a hidden company was open must not reopen it: move to the
@@ -611,10 +713,29 @@ function App() {
     try { sessionStorage.setItem('gst_newInvoiceFor', JSON.stringify({ id: client?.id || '', name: client?.name || '' })); } catch { /* storage blocked */ }
     handleNewInvoice();
   };
-  const handleRecordPaymentFor = (clientName) => {
-    try { sessionStorage.setItem('gst_receiptFor', clientName || ''); } catch { /* storage blocked */ }
-    navigateToView('receipts');
+  // v1.10.88 - Ctrl+Alt+N and Ctrl+K: a new purchase bill. PurchaseBills
+  // takes the flag when it opens, or hears the event when Purchases is open
+  // already (any other screen, Suppliers too, mounts it afresh: the
+  // ErrorBoundary below is keyed by screen). The ref: the keyboard handler
+  // keeps the first render's copy of this function.
+  const handleNewPurchase = () => {
+    if (!isModuleEnabled('purchases', getEnabledModules())) { toast('Purchases is switched off. Turn it on in Settings -> Features.', 'info'); return; }
+    try { sessionStorage.setItem(NEW_PURCHASE_KEY, '1'); } catch { /* storage blocked */ }
+    if (currentViewRef.current === 'purchases') window.dispatchEvent(new Event(NEW_PURCHASE_EVENT));
+    else navigateToView('purchases');
   };
+  // v1.10.88 - Ctrl+K "Record payment" (and Clients' "Record payment"): the
+  // new receipt window over the screen you are on.
+  const handleRecordPayment = () => setQuickAdd({ kind: 'receipt' });
+  // v1.10.88 - Ctrl+K: Expenses and the Cash book open with their form ready.
+  const handleNewExpense = () => { navigateToView('expenses'); spotlight({ text: 'Add Expense', click: true }); };
+  const handleCashEntry = () => { navigateToView('cashbook'); spotlight({ id: 'cash-amount' }); };
+  // v1.10.88 - Cash & bank -> Accounts (Getting started, Check my books).
+  const openCashAccounts = () => {
+    navigateToView('cashbook');
+    spotlight({ text: 'Accounts', click: true });
+  };
+  const handleRecordPaymentFor = (clientName) => setQuickAdd({ kind: 'receipt', clientName: clientName || '' });
 
   const handleEditInvoice = (bill) => {
     setEditorKey((k) => k + 1);
@@ -686,6 +807,7 @@ function App() {
       '/enquiry/step-3-review': 'inquiries',
       expenses: 'expenses',
       purchases: 'purchases',
+      suppliers: 'purchases',
       recurring: 'recurring',
       receipts: 'receipts',
       cashbook: 'cashBook',
@@ -703,16 +825,20 @@ function App() {
   // v1.10.83 - order, labels and switches come from MENU_ITEMS (utils.js);
   // only the icons and click handlers live here.
   const NAV_EXTRAS = {
-    dashboard: { icon: Home, label: 'Dashboard' },
+    // v1.10.88 - the menu says "Dashboard" (maintainer kept the short name); the page and the window
+    // title keep "Dashboard" (`title`), as the page header does.
+    dashboard: { icon: Home, label: 'Dashboard', title: 'Dashboard' },
     new: { icon: Plus, label: 'New Invoice', onClick: handleNewInvoice },
     clients: { icon: Users, label: 'Clients & Vendors' },
     inventory: { icon: Package, label: 'Products' },
     expenses: { icon: Wallet, label: 'Expenses' },
     purchases: { icon: ShoppingCart, label: 'Purchases' },
     inquiries: { icon: ClipboardList, label: 'Inquiries' },
+    // v1.10.88 - Purchases, opened on its Suppliers tab.
+    suppliers: { icon: Truck, label: 'Suppliers' },
     recurring: { icon: RefreshCw, label: 'Recurring' },
     receipts: { icon: Receipt, label: 'Receipts' },
-    cashbook: { icon: Banknote, label: 'Cash book' },
+    cashbook: { icon: Banknote, label: 'Cash & bank' },
     reports: { icon: BarChart3, label: 'Reports' },
     filing: { icon: BookOpen, label: 'GST Returns' },
     incometax: { icon: Calculator, label: 'Income Tax' },
@@ -754,7 +880,8 @@ function App() {
   const ownBrand = !!brand?.showInMenu && !!String(brand?.businessName || '').trim();
   // The window's title bar shows the page and the business, like a desktop
   // program ("Invoices - Dice Codes"), not the long search-engine title.
-  const pageLabel = (NAV_EXTRAS[currentView] || menu.find(m => m.id === currentView))?.label;
+  const pageEntry = NAV_EXTRAS[currentView] || menu.find(m => m.id === currentView);
+  const pageLabel = pageEntry?.title || pageEntry?.label;
   const windowName = String(brand?.businessName || '').trim() || 'Free GST Billing';
   // v1.10.84 - and says so when an update is waiting (the taskbar shows it too).
   const updateNote = updateBannerVisible ? ` (update ${updateInfo.latest} available)` : '';
@@ -778,7 +905,8 @@ function App() {
   // (search icon, then a ⋯ menu, then a second line) only when it must.
   const [barTitleEl, setBarTitleEl] = useState(null);
   const [barActionsEl, setBarActionsEl] = useState(null);
-  const barSlots = useMemo(() => (barTitleEl && barActionsEl ? { title: barTitleEl, actions: barActionsEl } : null), [barTitleEl, barActionsEl]);
+  const [barMenuEl, setBarMenuEl] = useState(null);
+  const barSlots = useMemo(() => (barTitleEl && barActionsEl ? { title: barTitleEl, actions: barActionsEl, menu: barMenuEl } : null), [barTitleEl, barActionsEl, barMenuEl]);
   const barRef = useRef(null);
   useEffect(() => {
     const bar = barRef.current;
@@ -788,41 +916,63 @@ function App() {
     for (const el of bar.children) ro.observe(el); // the title and buttons change with the screen
     return () => ro.disconnect();
   }, [barTitleEl, barActionsEl]);
-  const topActions = topIds.map(id => ({
-    // v1.10.86 - Help (?) is a small menu: the user guide and the keyboard shortcuts.
-    guide: (
-      <ActionsMenu key={id} label="Help" icon={HelpCircle} iconSize={18} className="topbar-btn" items={[
-        { label: 'User guide (opens in your browser)', icon: BookOpen, onClick: openDocs },
-        { label: 'Keyboard shortcuts (Ctrl+/)', icon: Command, onClick: () => setShowShortcutsHelp(true) },
-      ]} />
-    ),
+  // v1.10.88 - the bar keeps Search, Lock, the screen's main button and the
+  // bell; the rest of these are rows in the gear menu (components/GearMenu.jsx).
+  const bellButton = topIds.includes('notifications') && (
     /* Opens the list of overdue / due-soon invoices, GST filing deadlines and
        low-stock items, each a click away from the page that fixes it. */
-    notifications: (
-      <button key={id} type="button" className="topbar-btn" onClick={() => setShowNotifs(s => !s)}
-        title="Notifications" aria-label={notifTotal > 0 ? `Notifications: ${notifTotal}` : 'Notifications'}>
-        <Bell size={18} />
-        {notifTotal > 0 && <span className="topbar-badge">{notifTotal > 99 ? '99+' : notifTotal}</span>}
-      </button>
-    ),
+    <button type="button" className="topbar-btn" onClick={() => setShowNotifs(s => !s)}
+      title={notifTotal > 0 ? `Notifications: ${notifTotal} things need you` : 'Notifications: nothing needs you now'}
+      aria-label={notifTotal > 0 ? `Notifications: ${notifTotal}` : 'Notifications'}>
+      <Bell size={18} />
+      {notifTotal > 0 && <span className="topbar-badge">{notifTotal > 99 ? '99+' : notifTotal}</span>}
+    </button>
+  );
+  const row = 'topbar-btn page-bar-btn';
+  const gearRows = topIds.map(id => ({
+    guide: [
+      <button key="guide" type="button" className={row} onClick={openDocs} title="Open the user guide in your browser">
+        <BookOpen size={18} aria-hidden="true" /><span className="pb-label">User guide</span>
+      </button>,
+      <button key="keys" type="button" className={row} onClick={() => setShowShortcutsHelp(true)} title="See all keyboard shortcuts (Ctrl+/)">
+        <Command size={18} aria-hidden="true" /><span className="pb-label">Keyboard shortcuts</span>
+      </button>,
+    ],
     /* v1.10.86 - the pairing QR code, or why it cannot be shown yet. */
-    phone: <PhonePairButton key={id} className="topbar-btn topbar-phone" onOpenSettings={() => {
+    phone: <PhonePairButton key={id} className={`${row} topbar-phone`} onOpenSettings={() => {
       try { sessionStorage.setItem('gst_settingsTab', 'section-phone'); } catch { /* storage blocked */ }
       navigateToView('settings');
       setTimeout(() => window.dispatchEvent(new CustomEvent('fgsb:settings-open', { detail: 'section-phone' })), 80);
     }} />,
     /* v1.10.83 - Offline mode on / off, and what it changes. */
-    offline: <OfflineModeButton key={id} className="topbar-btn" onOpenSettings={() => {
+    offline: <OfflineModeButton key={id} className={row} onOpenSettings={() => {
       try { sessionStorage.setItem('gst_settingsTab', 'section-privacy'); } catch { /* storage blocked */ }
       navigateToView('settings');
     }} />,
     darkMode: (
-      <button key={id} type="button" className="topbar-btn" onClick={() => setDarkMode(d => !d)}
+      <button key={id} type="button" className={row} onClick={() => setDarkMode(d => !d)}
         title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'} aria-label={darkMode ? 'Light mode' : 'Dark mode'}>
-        {darkMode ? <Sun size={18} /> : <Moon size={18} />}
+        {darkMode ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+        <span className="pb-label">{darkMode ? 'Light mode' : 'Dark mode'}</span>
       </button>
     ),
-  })[id]);
+  })[id]).flat().filter(Boolean);
+  const [isPhone, setIsPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 768px)');
+    const on = () => setIsPhone(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  // One gear: in the phone top bar on a phone, at the end of this bar on a PC.
+  const gear = (
+    <GearMenu slotRef={setBarMenuEl}>
+      {gearRows}
+      <button type="button" className={row} onClick={() => navigateToView('settings')} title="Open all the settings">
+        <Settings size={18} aria-hidden="true" /><span className="pb-label">All settings</span>
+      </button>
+    </GearMenu>
+  );
 
   // Global keyboard shortcuts. Lives down here for the same TDZ reason —
   // the handler closes over `handleNewInvoice` which is declared above only.
@@ -842,9 +992,29 @@ function App() {
         // v1.10.80 (#98) - lock now; does nothing when no PIN is set.
         e.preventDefault();
         getLockStatus().then((st) => { if (st?.enabled) lockNow(); }).catch(() => {});
+      } else if ((e.key === 'n' || e.key === 'N') && e.altKey && !e.shiftKey && !editable) {
+        // v1.10.88 - a new purchase bill (not while typing, like Ctrl+N).
+        // Ctrl+Alt+N: Chrome and Edge keep Ctrl+Shift+N (private window) for
+        // themselves, so a page never sees it.
+        e.preventDefault();
+        handleNewPurchase();
+      } else if (e.altKey && !e.shiftKey && !editable && ALT_JUMPS[String(e.key).toLowerCase()]) {
+        // v1.10.88 (#260) - Ctrl+Alt+P/B/C/R/E open a screen (not while typing).
+        const [view, mod, name] = ALT_JUMPS[String(e.key).toLowerCase()];
+        e.preventDefault();
+        if (isModuleEnabled(mod, getEnabledModules())) navigateToView(view);
+        else toast(`${name} is switched off. Turn it on in Settings -> Features.`, 'info');
       } else if ((e.key === 'n' || e.key === 'N') && !editable) {
         e.preventDefault();
         handleNewInvoice();
+      } else if ((e.key === 'b' || e.key === 'B') && !e.shiftKey && !editable) {
+        // v1.10.87 - collapse the menu to icons / open it (not while typing:
+        // Ctrl+B is bold in the terms editor).
+        e.preventDefault();
+        setSidebarAutoHide((v) => {
+          try { localStorage.setItem('freegstbill_sidebarAutoHide', v ? '0' : '1'); } catch { /* private mode */ }
+          return !v;
+        });
       }
     };
     window.addEventListener('keydown', onKey);
@@ -961,11 +1131,13 @@ function App() {
     );
   }
 
+  if (firstOpen) return <StartingNote />;
+
   if (showWelcome) {
     return (
       <>
         <WelcomeGuide onComplete={(p) => {
-          if (p) setProfile(p);
+          if (p) { setProfile(p); takeSettingsOf(p); }
           setShowWelcome(false);
         }} />
         {/* v1.10.86 - mounted (and blocked) during the welcome so a new install
@@ -981,7 +1153,11 @@ function App() {
     <div className={`app-layout${sidebarAutoHide ? ' sidebar-autohide' : ''}`}>
       {/* v1.10.86 - "What's new" slides, once after an update (never during the
           first-run welcome, which renders above instead of this layout). */}
-      <WhatsNewAfterUpdate blocked={showWelcome} />
+      <WhatsNewAfterUpdate blocked={showWelcome} onOpenSupport={() => navigateToView('support')} />
+      {/* v1.10.88 - the weekly star / support window (replaced the StarBanner line). */}
+      <WeeklyAsk onOpenSupport={() => navigateToView('support')} />
+      {/* v1.10.88 - "New on this screen", once per changed screen after an update. */}
+      <ScreenNews screen={currentView} onOpenSupport={() => navigateToView('support')} />
       {/* v1.10.66 (#59) — phone-only top bar with the menu button. CSS hides it
           on wider screens, where the sidebar is always shown. */}
       <div className="mobile-topbar">
@@ -994,7 +1170,9 @@ function App() {
         <span className="mobile-topbar-title">GST Billing</span>
         <span className="mobile-topbar-business">{profile?.businessName || ''}</span>
         {searchBox}
-        {topActions}
+        <LockButton />
+        {bellButton}
+        {isPhone && gear}
       </div>
       {navOpen && <div className="sidebar-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />}
       <div className={`sidebar${navOpen ? ' sidebar-open' : ''}`} onClick={closeNavAfterPick}>
@@ -1009,17 +1187,18 @@ function App() {
             <h2 className={`sidebar-title${ownBrand ? ' sidebar-title-own' : ''}`} title={ownBrand ? `${brand.businessName} - Free GST Billing` : undefined}>{ownBrand ? brand.businessName : 'GST Billing'}</h2>
             <p className="sidebar-subtitle">by DiceCodes</p>
           </div>
-          {/* Auto-hide as a ☰ button (was a text checkbox): pressed = the menu
-              shrinks to icons and opens when pointed at. */}
+          {/* v1.10.87 (maintainer) - collapse the menu to icons, or open it
+              again (it no longer pops open on hover). Ctrl+B does the same. */}
           <button type="button" className={`sidebar-autohide-toggle${sidebarAutoHide ? ' on' : ''}`}
-            aria-pressed={sidebarAutoHide} aria-label="Auto-hide menu"
-            title={sidebarAutoHide ? 'Keep this menu open' : 'Auto-hide this menu: icons only, it opens when you point at it'}
+            aria-expanded={!sidebarAutoHide} aria-label={sidebarAutoHide ? 'Open the menu' : 'Collapse the menu to icons'}
+            title={sidebarAutoHide ? 'Open the menu (Ctrl+B)' : 'Collapse the menu to icons (Ctrl+B)'}
             onClick={(e) => { e.stopPropagation(); toggleSidebarAutoHide(!sidebarAutoHide); }}>
-            <Menu size={18} />
+            {sidebarAutoHide ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
           </button>
         </div>
         {/* v1.10.86 (maintainer) - the promise sits under the app name in the
-            menu, on every screen size (it was in the top bar). */}
+            menu. v1.10.87 (maintainer) - on a PC it is in the top bar again,
+            before Search; the menu keeps it on a phone (index.css). */}
         <div className="sidebar-free-row">
           <span className="topbar-free" title="Free forever: no paid version, no locked features, no ads, no tracking. Works on this computer, even offline.">Free forever</span>
         </div>
@@ -1050,7 +1229,7 @@ function App() {
           {showProfileMenu && (
             <div className="profile-switcher-menu">
               {shownProfiles.map(bp => (
-                <button
+                <button title={`Switch to ${bp.businessName}`}
                   key={bp.id || bp.businessName}
                   className={`profile-switcher-item${bp.businessName?.trim().toLowerCase() === profile?.businessName?.trim().toLowerCase() ? ' active' : ''}`}
                   onClick={() => handleSwitchProfile(bp)}
@@ -1058,22 +1237,36 @@ function App() {
                   {bp.businessName}
                 </button>
               ))}
-              <button
+              {/* v1.10.88 - Settings -> Business opens on an empty form for the
+                  new business (SettingsView takes ADD_BUSINESS_KEY). */}
+              <button title="Set up another business with its own invoices, numbering and GST details"
+                className="profile-switcher-item profile-switcher-details profile-switcher-add"
+                onClick={() => {
+                  setShowProfileMenu(false);
+                  try { sessionStorage.setItem(ADD_BUSINESS_KEY, '1'); } catch { /* storage blocked */ }
+                  // The Business tab, on the form the empty business opens in
+                  // (Your businesses is just below it); no jump back and forth.
+                  openSettingsSection('section-company');
+                }}
+              >
+                <Plus size={13} /> Add another business
+              </button>
+              <button title="Change the name, address and GSTIN of this business"
                 className="profile-switcher-item profile-switcher-details"
                 onClick={() => { setShowProfileMenu(false); openSettingsSection('section-company'); }}
               >
                 <Pencil size={13} /> Edit business details
               </button>
               {anyHidden && (
-                <button className="profile-switcher-item profile-switcher-manage" onClick={openHidden}>
-                  Open a hidden company...
+                <button title="Type a PIN to open a business you have hidden" className="profile-switcher-item profile-switcher-manage" onClick={openHidden}>
+                  Open a hidden business...
                 </button>
               )}
-              <button
+              <button title="Add, switch or remove businesses in Settings"
                 className="profile-switcher-item profile-switcher-manage"
-                onClick={() => { setShowProfileMenu(false); navigateToView('settings'); }}
+                onClick={() => { setShowProfileMenu(false); openSettingsSection('section-profiles'); }}
               >
-                Manage profiles...
+                Manage businesses...
               </button>
             </div>
           )}
@@ -1147,24 +1340,28 @@ function App() {
       <div className="main-content">
         <div className="app-topbar" ref={barRef}>
           <div className="page-bar-title" ref={setBarTitleEl} />
+          {/* v1.10.87 (maintainer) - the promise, just before Search. */}
+          <span className="topbar-free topbar-free-bar" title="Free forever: no paid version, no locked features, no ads, no tracking. Works on this computer, even offline.">Free forever</span>
           {searchBox}
+          <LockButton />
           <div className="page-bar-actions" ref={setBarActionsEl} />
-          <div className="topbar-global">{topActions}</div>
+          <div className="topbar-global">{bellButton}{!isPhone && gear}</div>
         </div>
         <PageBarSlots.Provider value={barSlots}>
         {/* v1.10.83 - a screen that throws shows "ran into a problem" here
             instead of blanking the app; keyed by screen so the sidebar works
             and opening another screen starts clean. */}
         <ErrorBoundary key={currentView} onHome={() => navigateToView('dashboard')}>
-        {currentView !== 'new' && <StarBanner />}
+        <ApiProblemBanner />
         {currentView === 'dashboard' && (
-          <Dashboard onNew={handleNewInvoice} onNewEnquiry={() => navigateToEnquiryStep('/enquiry/step-1-contact-details')} onEdit={handleEditInvoice} onPrint={handlePrintInvoice} onDuplicate={handleDuplicateInvoice} onConvert={handleConvertToInvoice} onOpenProducts={() => navigateToView('inventory')} onOpenPurchases={() => navigateToView('purchases')} onOpenSettings={() => navigateToView('settings')} onOpenGuide={openDocs} onOpenSupport={() => navigateToView('support')} activeProfile={profile} />
+          <Dashboard onNew={handleNewInvoice} onNewEnquiry={() => navigateToEnquiryStep('/enquiry/step-1-contact-details')} onEdit={handleEditInvoice} onPrint={handlePrintInvoice} onDuplicate={handleDuplicateInvoice} onConvert={handleConvertToInvoice} onOpenProducts={() => navigateToView('inventory')} onOpenPurchases={() => navigateToView('purchases')} onOpenSettings={() => navigateToView('settings')} onOpenGuide={openDocs} onOpenSupport={() => navigateToView('support')} activeProfile={profile} onOpenCashAccounts={openCashAccounts} />
         )}
         {currentView === 'new' && (
           <InvoiceGenerator
             key={editorKey}
             onBack={() => { setEditingBill(null); navigateToView('dashboard'); }}
             profile={profile} editingBill={editingBill}
+            onNew={handleNewInvoice}
           />
         )}
         {canMigrateLocal && (
@@ -1229,7 +1426,7 @@ function App() {
           <ExpenseTracker key={businessKey} />
         )}
         {currentView === 'purchases' && (
-          <PurchaseBills key={businessKey} onOpenGstReturns={() => navigateToView('filing')} />
+          <PurchaseBills key={businessKey} onOpenGstReturns={() => navigateToView('filing')} startTab="bills" />
         )}
         {currentView === 'inquiries' && (
           <InquiriesDashboard key={businessKey} onNewInquiry={() => navigateToEnquiryStep('/enquiry/step-1-contact-details')} />
@@ -1252,6 +1449,12 @@ function App() {
             onBackToDashboard={() => navigateToView('inquiries')}
           />
         )}
+        {/* v1.10.88 - Suppliers in the menu is this same screen, opened on its
+            Suppliers tab. */}
+        {currentView === 'suppliers' && (
+          <PurchaseBills key={businessKey} onOpenGstReturns={() => navigateToView('filing')}
+            startTab={currentView === 'suppliers' ? 'suppliers' : 'bills'} />
+        )}
         {currentView === 'recurring' && (
           <RecurringInvoices key={businessKey} onEdit={handleEditInvoice} />
         )}
@@ -1262,16 +1465,17 @@ function App() {
           <CashBook key={businessKey} onOpenView={navigateToView} />
         )}
         {currentView === 'reports' && (
-          <ReportsView key={businessKey} />
+          <ReportsView key={businessKey} onOpenView={navigateToView} />
         )}
         {currentView === 'filing' && (
-          <GSTReturns key={businessKey} onOpenPurchases={() => navigateToView('purchases')} />
+          <GSTReturns key={businessKey} onOpenPurchases={() => navigateToView('purchases')} onOpenInvoice={handleEditInvoice} onOpenProducts={() => navigateToView('inventory')} />
         )}
         {currentView === 'incometax' && (
           <IncomeTax key={businessKey} />
         )}
         {currentView === 'settings' && (
-          <SettingsView onSaved={(p) => setProfile(p)} />
+          <SettingsView key={switches} onSaved={async (p) => { await takeSettingsOf(p); setProfile(p); }}
+            onOpenTrash={() => { navigateToView('dashboard'); spotlight({ text: 'Trash', click: true }); }} />
         )}
         {currentView === 'support' && (
           <SupportView />
@@ -1317,7 +1521,7 @@ function App() {
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
                 {isLive('autoFire') && (
-                  <button type="button" className="notice notice-info" onClick={() => { setShowNotifs(false); navigateToView('dashboard'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
+                  <button title="Go to the dashboard to see these recurring invoices" type="button" className="notice notice-info" onClick={() => { setShowNotifs(false); navigateToView('dashboard'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
                     <span className="notice-icon">🔁</span>
                     <div style={{ flex: 1 }}>
                       <strong>{notifications.autoFire.count} recurring invoice{notifications.autoFire.count !== 1 ? 's' : ''} auto-generated today</strong>
@@ -1329,7 +1533,7 @@ function App() {
                 )}
                 {/* v1.10.86 - a due template the server did not make (the app was off, or it failed). */}
                 {isLive('recurringDue') && (
-                  <button type="button" className="notice notice-warn" onClick={() => { setShowNotifs(false); navigateToView('recurring'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
+                  <button title="Open recurring invoices to make the ones due" type="button" className="notice notice-warn" onClick={() => { setShowNotifs(false); navigateToView('recurring'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
                     <span className="notice-icon">🔁</span>
                     <div style={{ flex: 1 }}>
                       <strong>{notifications.recurringDue.length} recurring invoice{notifications.recurringDue.length !== 1 ? 's' : ''} due to be made</strong>
@@ -1340,7 +1544,7 @@ function App() {
                   </button>
                 )}
                 {isLive('overdue') && (
-                  <button type="button" className="notice notice-danger" onClick={() => { setShowNotifs(false); navigateToView('dashboard'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
+                  <button title="Go to the dashboard to see the overdue invoices" type="button" className="notice notice-danger" onClick={() => { setShowNotifs(false); navigateToView('dashboard'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
                     <span className="notice-icon">⚠</span>
                     <div style={{ flex: 1 }}>
                       <strong>{notifications.overdue.length} overdue invoice{notifications.overdue.length !== 1 ? 's' : ''}</strong>
@@ -1351,7 +1555,7 @@ function App() {
                   </button>
                 )}
                 {isLive('dueSoon') && (
-                  <button type="button" className="notice notice-warn" onClick={() => { setShowNotifs(false); navigateToView('dashboard'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
+                  <button title="Go to the dashboard to see invoices due soon" type="button" className="notice notice-warn" onClick={() => { setShowNotifs(false); navigateToView('dashboard'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
                     <span className="notice-icon">⏰</span>
                     <div style={{ flex: 1 }}>
                       <strong>{notifications.dueSoon.length} invoice{notifications.dueSoon.length !== 1 ? 's' : ''} due in next 3 days</strong>
@@ -1362,7 +1566,7 @@ function App() {
                   </button>
                 )}
                 {isLive('filings') && (
-                  <button type="button" className="notice notice-info" onClick={() => { setShowNotifs(false); navigateToView('filing'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
+                  <button title="Open GST filing to see what is due" type="button" className="notice notice-info" onClick={() => { setShowNotifs(false); navigateToView('filing'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
                     <span className="notice-icon">📋</span>
                     <div style={{ flex: 1 }}>
                       <strong>{notifications.filings.length} GST filing{notifications.filings.length !== 1 ? 's' : ''} due in next 10 days</strong>
@@ -1373,7 +1577,7 @@ function App() {
                   </button>
                 )}
                 {isLive('lowStock') && (
-                  <button type="button" className="notice notice-note" onClick={() => { setShowNotifs(false); navigateToView('inventory'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
+                  <button title="Open inventory to see products running low" type="button" className="notice notice-note" onClick={() => { setShowNotifs(false); navigateToView('inventory'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
                     <span className="notice-icon">📦</span>
                     <div style={{ flex: 1 }}>
                       <strong>{notifications.lowStock.length} product{notifications.lowStock.length !== 1 ? 's' : ''} low on stock</strong>
@@ -1382,6 +1586,17 @@ function App() {
                       </div>
                     </div>
                   </button>
+                )}
+                <ExpiryNotices expiring={notifications.expiring} expired={notifications.expired} days={notifications.expiryDays}
+                  showExpiring={isLive('expiring')} showExpired={isLive('expired')}
+                  onOpen={() => { setShowNotifs(false); navigateToView('inventory'); }} />
+                {/* v1.10.88 - the newer reminders; `tab`: a tab or folder there, clicked by its name. */}
+                <ReminderNotices att={notifications} live={isLive}
+                  onGo={(view, tab) => { setShowNotifs(false); navigateToView(view); if (tab) spotlight({ text: tab, click: true }); }}
+                  onSettings={(id) => { setShowNotifs(false); openSettingsSection(id); }} />
+                {notifications.backup && (
+                  <BackupReminder reminder={notifications.backup} onDone={clearBackupNote}
+                    onOpenBackups={() => { setShowNotifs(false); openSettingsSection('section-backups'); }} />
                 )}
               </div>
             )}
@@ -1394,9 +1609,17 @@ function App() {
         <Suspense fallback={null}>
           <QuickSearch onClose={() => setShowPalette(false)}
             navItems={navItems} topIds={topIds} updateInfo={updateInfo}
-            onNewInvoice={handleNewInvoice} onEditInvoice={handleEditInvoice} onView={setCurrentView}
+            onNewInvoice={handleNewInvoice} onEditInvoice={handleEditInvoice} onView={navigateToView}
+            onNewPurchase={handleNewPurchase} onRecordPayment={handleRecordPayment}
+            onNewClient={() => setQuickAdd({ kind: 'client' })} onNewExpense={handleNewExpense} onCashEntry={handleCashEntry}
             onSettings={openSettingsSection} onDarkMode={() => setDarkMode(d => !d)}
             onShortcuts={() => setShowShortcutsHelp(true)} onUpdate={() => setShowUpdateModal(true)} onOpenDocs={openDocs} />
+        </Suspense>
+      )}
+
+      {quickAdd && (
+        <Suspense fallback={null}>
+          <QuickAdd open={quickAdd} profile={profile} onClose={() => setQuickAdd(null)} />
         </Suspense>
       )}
 
@@ -1410,15 +1633,25 @@ function App() {
             </div>
             <table className="kv-list">
               <tbody>
-                {/* v1.10.86 - each one checked in the code: App.jsx (K, /, N, Shift+L)
-                    and InvoiceGenerator.jsx (S, P, Enter, Shift+D, Shift+F). */}
+                {/* v1.10.86 - each one checked in the code: App.jsx (K, /, N, Alt+N, Shift+L)
+                    and InvoiceGenerator.jsx (S, P, Enter, Shift+D, Delete, Shift+F). */}
                 <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>K</kbd></td><td>Search or jump to a page (the search box at the top)</td></tr>
                 <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>N</kbd></td><td>New invoice (when not typing in a box)</td></tr>
+                <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>Alt</kbd>&nbsp;+&nbsp;<kbd>N</kbd></td><td>New purchase bill (when not typing in a box)</td></tr>
+                {/* v1.10.88 (#260) - ALT_JUMPS: open a screen, when it is switched on. */}
+                <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>Alt</kbd>&nbsp;+&nbsp;<kbd>P</kbd></td><td>Open Products (when not typing in a box)</td></tr>
+                <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>Alt</kbd>&nbsp;+&nbsp;<kbd>B</kbd></td><td>Open Purchases (when not typing in a box)</td></tr>
+                <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>Alt</kbd>&nbsp;+&nbsp;<kbd>C</kbd></td><td>Open Cash &amp; bank (when not typing in a box)</td></tr>
+                <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>Alt</kbd>&nbsp;+&nbsp;<kbd>R</kbd></td><td>Open Reports (when not typing in a box)</td></tr>
+                <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>Alt</kbd>&nbsp;+&nbsp;<kbd>E</kbd></td><td>Open Expenses (when not typing in a box)</td></tr>
                 <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>S</kbd></td><td>Save the invoice (on New Invoice)</td></tr>
                 <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>P</kbd></td><td>Download the PDF (on New Invoice)</td></tr>
                 <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>Enter</kbd></td><td>Add an item row (on New Invoice)</td></tr>
-                <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>Shift</kbd>&nbsp;+&nbsp;<kbd>D</kbd></td><td>Copy the last item row (on New Invoice)</td></tr>
+                <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>Shift</kbd>&nbsp;+&nbsp;<kbd>D</kbd></td><td>Copy the item row the cursor is in, just below it (on New Invoice)</td></tr>
+                <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>Delete</kbd></td><td>Remove the item row the cursor is in; Undo puts it back (on New Invoice)</td></tr>
+                <tr><td><kbd>Enter</kbd></td><td>In the Item box: pick the highlighted product (on New Invoice)</td></tr>
                 <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>Shift</kbd>&nbsp;+&nbsp;<kbd>F</kbd></td><td>Hide or show the preview (on New Invoice)</td></tr>
+                <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>B</kbd></td><td>Collapse the menu to icons, or open it again</td></tr>
                 <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>Shift</kbd>&nbsp;+&nbsp;<kbd>L</kbd></td><td>Lock the app (when a PIN is set)</td></tr>
                 <tr><td><kbd>Ctrl</kbd>&nbsp;+&nbsp;<kbd>/</kbd></td><td>Show or hide this list</td></tr>
                 <tr><td><kbd>Esc</kbd></td><td>Close any open modal</td></tr>
@@ -1452,13 +1685,25 @@ function App() {
             <div className="notice notice-info" style={{ marginBottom: '0.85rem' }}>
               <span className="notice-icon">🔒</span>
               <div>
-                <strong>Your data is safe.</strong> Updates only refresh the app code and dependencies — your <code>data/</code> folder (invoices, clients, products, settings) and <code>Saved Invoices/</code> PDF archive are <strong>never touched</strong>. The updater pulls the latest source from GitHub and rebuilds, then restarts.
+                <strong>Your data is safe.</strong> Updates only refresh the app code and dependencies — your <code>data/</code> folder (invoices, clients, products, settings) and <code>Saved Invoices/</code> PDF archive are <strong>never touched</strong>. The updater downloads this release from GitHub, backs up your data, puts the new version in place and restarts the app.
               </div>
             </div>
 
             {/* Release notes */}
-            <div className="surface-card" style={{ maxHeight: '320px', overflowY: 'auto', whiteSpace: 'pre-wrap', fontSize: '0.82rem', lineHeight: 1.55, marginBottom: '0.85rem' }}>
-              {updateInfo.releaseNotes || (
+            {/* v1.10.87 - the main points only, as plain text (the release page
+                was shown whole, with its ## and ** marks); the full notes are a
+                click away on GitHub. */}
+            <div className="surface-card" style={{ maxHeight: '320px', overflowY: 'auto', fontSize: '0.82rem', lineHeight: 1.55, marginBottom: '0.85rem' }}>
+              {releaseNoteTitles(updateInfo.releaseNotes).length > 0 ? (
+                <>
+                  <strong style={{ display: 'block', marginBottom: '0.35rem' }}>What&apos;s new in v{updateInfo.latest}</strong>
+                  <ul style={{ margin: 0, paddingLeft: '1.2rem' }}>
+                    {releaseNoteTitles(updateInfo.releaseNotes).map((t) => <li key={t} style={{ marginBottom: '0.2rem' }}>{t}</li>)}
+                  </ul>
+                  <a href={updateInfo.releaseUrl || 'https://github.com/IamRamgarhia/Free-GST-Billing-Software/releases/latest'} target="_blank" rel="noopener noreferrer"
+                    style={{ display: 'inline-block', marginTop: '0.5rem', color: 'var(--primary)' }}>Read the full notes on GitHub</a>
+                </>
+              ) : updateInfo.releaseNotes ? <div style={{ whiteSpace: 'pre-wrap' }}>{updateInfo.releaseNotes}</div> : (
                 <span style={{ color: 'var(--text-muted)' }}>
                   No release notes available — see the full changelog at{' '}
                   <a href={updateInfo.releaseUrl || 'https://github.com/IamRamgarhia/Free-GST-Billing-Software/releases'} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--primary)' }}>GitHub Releases</a>.
@@ -1470,37 +1715,37 @@ function App() {
             <div className="notice notice-warn" style={{ marginBottom: '1rem' }}>
               <span className="notice-icon">💡</span>
               <div>
-                <strong>Recommended:</strong> export a backup before updating, just in case. <button type="button" className="btn-link" onClick={() => { setShowUpdateModal(false); openSettingsSection('section-data'); }} style={{ background: 'none', border: 0, color: 'var(--primary)', textDecoration: 'underline', cursor: 'pointer', font: 'inherit', padding: 0 }}>Open Settings → Data &amp; Backups</button> and click <em>Export Backup…</em>.
+                <strong>Recommended:</strong> export a backup before updating, just in case. <button title="Go to Settings to export a backup first" type="button" className="btn-link" onClick={() => { setShowUpdateModal(false); openSettingsSection('section-data'); }} style={{ background: 'none', border: 0, color: 'var(--primary)', textDecoration: 'underline', cursor: 'pointer', font: 'inherit', padding: 0 }}>Open Settings → Data &amp; Backups</button> and click <em>Export Backup…</em>.
               </div>
             </div>
 
             <div className="flex gap-2 justify-end" style={{ flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-secondary" onClick={dismissUpdate}>
+              <button title="Do not remind me about this version again" type="button" className="btn btn-secondary" onClick={dismissUpdate}>
                 Skip this version
               </button>
-              <button type="button" className="btn btn-secondary" onClick={() => setShowUpdateModal(false)}>
+              <button title="Close this and remind me next time" type="button" className="btn btn-secondary" onClick={() => setShowUpdateModal(false)}>
                 Remind me later
               </button>
               {updateInfo.releaseUrl && (
-                <a href={updateInfo.releaseUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary" style={{ textDecoration: 'none' }}>
+                <a title="Read about this update on GitHub" href={updateInfo.releaseUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary" style={{ textDecoration: 'none' }}>
                   View on GitHub
                 </a>
               )}
               {/* The .deb, AppImage, Docker and Mac app copies update by installing the new package (server.js updateHint). */}
               {updateInfo.downloadUrl && (
-                <a href={updateInfo.downloadUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary" style={{ textDecoration: 'none' }}>
+                <a title="Open the download for the new Mac app in your browser" href={updateInfo.downloadUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary" style={{ textDecoration: 'none' }}>
                   <Download size={16} /> Download the new Mac app
                 </a>
               )}
               {!updateInfo.updateHint && (
-                <button type="button" className="btn btn-primary" disabled={updating} onClick={handleUpdateNow}>
+                <button title={updating ? 'Updating…' : 'Download and install this update now'} type="button" className="btn btn-primary" disabled={updating} onClick={handleUpdateNow}>
                   <Download size={16} /> {updating ? 'Updating…' : 'Update Now'}
                 </button>
               )}
             </div>
             {!notifyAsked && canAskToNotify() && (
               <p style={{ fontSize: '0.78rem', marginTop: '0.6rem', marginBottom: 0 }}>
-                <button type="button" className="btn-link" onClick={() => { setNotifyAsked(true); askToNotify(updateInfo.latest); }}
+                <button title="Get a Windows notification when the next update is out" type="button" className="btn-link" onClick={() => { setNotifyAsked(true); askToNotify(updateInfo.latest); }}
                   style={{ background: 'none', border: 0, color: 'var(--primary)', textDecoration: 'underline', cursor: 'pointer', font: 'inherit', padding: 0 }}>
                   Tell me with a Windows notification when the next update comes out
                 </button>

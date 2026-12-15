@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
-import { TrendingUp, TrendingDown, Wallet, BarChart3, Clock, Search, X, Users, Package, Boxes, Building2, Percent } from 'lucide-react';
+import { TrendingUp, TrendingDown, Wallet, BarChart3, Clock, Search, X, Users, Package, Boxes, Building2, Percent, LayoutDashboard, ArrowLeftRight, Scale, ListChecks } from 'lucide-react';
 import { getAllBills, getAllExpenses, getAllProducts, getProfile, getAllPurchases } from '../store';
 import { costOfGoodsSold, costOfGoodsSoldIn } from '../utils/products';
-import { formatCurrency, getFYOptions, belongsToProfile, isCancelledBill, salesSign, countsAsSales, parseLocalDate, amountDue } from '../utils';
+import { formatCurrency, getFYOptions, belongsToProfile, isCancelledBill, salesSign, parseLocalDate, amountDue } from '../utils';
 import { toast } from './Toast';
 import HelpButton from './HelpButton';
 import PageHeader from './PageHeader';
@@ -15,6 +15,12 @@ import CostCentreReport from './CostCentreReport';
 import { costCentresOn } from './useCostCentres';
 import TdsTcsReport from './TdsTcsReport';
 import { productSales, categoryOptions, brandOptions, serialTrail } from '../utils/stock';
+import { agingRows } from '../utils/overview';
+import ReportsOverview from './ReportsOverview';
+import MonthItemExport from './MonthItemExport';
+import CashFlowReport from './CashFlowReport';
+import BalanceSheetReport from './BalanceSheetReport';
+import CheckBooks from './CheckBooks';
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -31,6 +37,7 @@ const ALL_INR = 'ALL_INR';
 
 // The ? at the end of the tab row opens the guide at the tab on screen.
 const TAB_HELP = {
+  overview: ['Overview', 'reports#overview'],
   pl: ['Profit & Loss', 'reports#profit-loss'],
   aging: ['Outstanding & Aging', 'reports#outstanding'],
   party: ['Party Outstanding', 'reports#party-outstanding'],
@@ -39,13 +46,19 @@ const TAB_HELP = {
   stock: ['Stock', 'reports#stock'],
   costcentres: ['By cost centre', 'reports#cost-centres'],
   tds: ['TDS & TCS', 'reports#tds-tcs'],
+  cashflow: ['Cash flow', 'reports#cash-flow'],
+  balance: ['Balance sheet', 'reports#balance-sheet'],
+  checks: ['Check my books', 'reports#check-my-books'],
 };
 
-export default function ReportsView() {
+// v1.10.88 - onOpenView(view): opens another screen (App's setCurrentView), for
+// the Overview's click-throughs.
+export default function ReportsView({ onOpenView } = {}) {
   const [bills, setBills] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [products, setProducts] = useState([]);
-  const [activeTab, setActiveTab] = useState('pl');
+  // v1.10.88 - Reports open on the Overview, the first tab.
+  const [activeTab, setActiveTab] = useState('overview');
   const [filterMode, setFilterMode] = useState('fy');
   const [fyFilter, setFyFilter] = useState('');
   const [monthFilter, setMonthFilter] = useState('');
@@ -178,6 +191,10 @@ export default function ReportsView() {
   const cogs = cogsOf(plBills);
   const grossProfit = revenueExTax - cogs.cost;
   const netProfit = grossProfit - expenseExGST;
+  // v1.10.87 - the statement's amounts: zero is plain ₹0.00 (no minus, no colour);
+  // a deduction shows its minus in red, GST claimed back on expenses in green.
+  const plMoney = (v) => (Math.abs(v) < 0.005 ? formatCurrency(0, shownCurrency) : v < 0 ? `-${formatCurrency(-v, shownCurrency)}` : formatCurrency(v, shownCurrency));
+  const plTone = (v, credit = false) => (Math.abs(v) < 0.005 ? '' : credit ? 'pl-credit' : 'pl-debit');
 
   // Monthly breakdown — per selected currency
   const monthlyPL = {};
@@ -201,35 +218,9 @@ export default function ReportsView() {
   // ========== Outstanding & Aging ==========
   const today = new Date();
   // Money owed to you: only on sales (a quote, a challan or a credit note is
-  // never a receivable).
-  const unpaidBills = bills.filter(b => countsAsSales(b) && b.status !== 'paid');
-  const agingData = unpaidBills.map(b => {
-    // Guard against missing or invalid dates — `new Date(undefined)` returns Invalid Date
-    // which propagates as NaN through the aging math and breaks the chart.
-    const dueDate = b.data?.details?.dueDate || b.invoiceDate;
-    const due = dueDate ? parseLocalDate(dueDate) : null;
-    const daysOverdue = (due && !isNaN(due.getTime()))
-      ? Math.max(0, Math.floor((today - due) / 86400000))
-      : 0;
-    // Less TDS the client deducts: they pay Net Receivable.
-    const outstanding = amountDue(b) - (b.paidAmount || 0);
-    let bucket = 'current';
-    if (daysOverdue > 90) bucket = '90plus';
-    else if (daysOverdue > 60) bucket = '61to90';
-    else if (daysOverdue > 30) bucket = '31to60';
-    return {
-      clientName: b.clientName || 'Unknown',
-      invoiceNumber: b.invoiceNumber,
-      invoiceDate: b.invoiceDate,
-      dueDate,
-      totalAmount: b.totalAmount || 0,
-      paidAmount: b.paidAmount || 0,
-      outstanding,
-      daysOverdue,
-      bucket,
-      currency: getBillCurrency(b),
-    };
-  }).filter(r => r.outstanding > 0);
+  // never a receivable). v1.10.88 - worked out in utils/overview.js agingRows,
+  // which the Overview tab's "What clients owe" uses too.
+  const agingData = agingRows(bills, today);
 
   const agingFiltered = agingSearch.trim()
     ? agingData.filter(r => r.clientName.toLowerCase().includes(agingSearch.toLowerCase()))
@@ -257,37 +248,55 @@ export default function ReportsView() {
 
       {/* Tab Selector — v1.9.5 adds Client + Product tabs */}
       <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
+        <button className={`btn ${activeTab === 'overview' ? 'btn-primary' : 'btn-secondary'}`} title="See the whole business on one page"
+          onClick={() => setActiveTab('overview')}>
+          <LayoutDashboard size={16} /> Overview
+        </button>
         <button className={`btn ${activeTab === 'pl' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setActiveTab('pl')}>
+          onClick={() => setActiveTab('pl')} title="Show profit and loss for the period">
           <BarChart3 size={16} /> Profit & Loss
         </button>
         <button className={`btn ${activeTab === 'aging' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setActiveTab('aging')}>
+          onClick={() => setActiveTab('aging')} title="Show unpaid invoices and how long they are overdue">
           <Clock size={16} /> Outstanding & Aging
         </button>
         <button className={`btn ${activeTab === 'party' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setActiveTab('party')}>
+          onClick={() => setActiveTab('party')} title="Show what each client owes you and what you owe suppliers">
           <Users size={16} /> Party Outstanding
         </button>
         <button className={`btn ${activeTab === 'clients' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setActiveTab('clients')}>
+          onClick={() => setActiveTab('clients')} title="Show sales and payments by client">
           <Users size={16} /> Client Analytics
         </button>
         <button className={`btn ${activeTab === 'products' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setActiveTab('products')}>
+          onClick={() => setActiveTab('products')} title="Show which products sell the most">
           <Package size={16} /> Product Performance
         </button>
         <button className={`btn ${activeTab === 'stock' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setActiveTab('stock')}>
+          onClick={() => setActiveTab('stock')} title="Show the stock report">
           <Boxes size={16} /> Stock
         </button>
         <button className={`btn ${activeTab === 'tds' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setActiveTab('tds')}>
+          onClick={() => setActiveTab('tds')} title="Show TDS and TCS on your invoices and bills">
           <Percent size={16} /> TDS &amp; TCS
+        </button>
+        {/* v1.10.88 (#245, #148) - money in and out of cash and bank, and the balance sheet. */}
+        <button className={`btn ${activeTab === 'cashflow' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveTab('cashflow')} title="Show money in and out of cash and each bank account for a period">
+          <ArrowLeftRight size={16} /> Cash flow
+        </button>
+        <button className={`btn ${activeTab === 'balance' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveTab('balance')} title="Show what the business owns and owes on a date, worked out from your books">
+          <Scale size={16} /> Balance sheet
+        </button>
+        {/* v1.10.88 - things to fix in the books, each with a button to the place that fixes it. */}
+        <button className={`btn ${activeTab === 'checks' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveTab('checks')} title="List the gaps in your books to fix: missing HSN codes, client states, opening balances and more">
+          <ListChecks size={16} /> Check my books
         </button>
         {ccOn && (
           <button className={`btn ${activeTab === 'costcentres' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setActiveTab('costcentres')}>
+            onClick={() => setActiveTab('costcentres')} title="Show income and spending by cost centre">
             <Building2 size={16} /> By cost centre
           </button>
         )}
@@ -296,7 +305,7 @@ export default function ReportsView() {
 
       {/* v1.10.74 - Period + Currency Selector, shared by P&L, Client Analytics
           and Product Performance (they all read the same period/currency). */}
-      {activeTab !== 'aging' && activeTab !== 'party' && activeTab !== 'stock' && activeTab !== 'tds' && (
+      {activeTab !== 'overview' && activeTab !== 'aging' && activeTab !== 'party' && activeTab !== 'stock' && activeTab !== 'tds' && activeTab !== 'cashflow' && activeTab !== 'balance' && activeTab !== 'checks' && (
           <div className="glass-panel" style={{ padding: '1.25rem', marginBottom: '1.5rem' }}>
             <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
               <div className="form-group" style={{ margin: 0 }}>
@@ -379,72 +388,49 @@ export default function ReportsView() {
               {allCurrencies.length > 1 && (
                 <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 400 }}>
                   {allInInr ? 'All invoices, in ₹ at each invoice\'s exchange rate' : `Showing ${currencyFilter} invoices only`}
-                  {allInInr && converted.missing.length > 0 && (
-                    <span style={{ color: 'var(--warn-text, #b45309)' }}> · ⚠ {converted.missing.length} left out, no exchange rate: {converted.missing.slice(0, 3).map(b => b.invoiceNumber).join(', ')}</span>
-                  )}
                 </span>
               )}
             </div>
-            <div style={{ padding: '1.5rem' }}>
-              <table style={{ width: '100%', maxWidth: '500px', margin: '0 auto', borderCollapse: 'collapse' }}>
-                <tbody>
-                  <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '0.6rem 0', fontWeight: 500, color: 'var(--text-secondary)' }}>Total Revenue</td>
-                    <td style={{ padding: '0.6rem 0', textAlign: 'right', fontWeight: 600 }}>{formatCurrency(totalRevenue, shownCurrency)}</td>
-                  </tr>
-                  <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '0.6rem 0', fontWeight: 500, color: 'var(--text-secondary)' }}>Less: GST Collected</td>
-                    <td style={{ padding: '0.6rem 0', textAlign: 'right', color: '#dc2626' }}>-{formatCurrency(totalTaxCollected, shownCurrency)}</td>
-                  </tr>
-                  <tr style={{ borderBottom: '2px solid var(--border)' }}>
-                    <td style={{ padding: '0.6rem 0', fontWeight: 700 }}>Net Revenue</td>
-                    <td style={{ padding: '0.6rem 0', textAlign: 'right', fontWeight: 700 }}>{formatCurrency(revenueExTax, shownCurrency)}</td>
-                  </tr>
-                  <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '0.6rem 0', fontWeight: 500, color: 'var(--text-secondary)' }}>
-                      Less: Cost of goods sold
-                      <div style={{ fontSize: '0.75rem', fontWeight: 400, color: 'var(--text-muted)' }}>
-                        {cogsShown ? 'Quantity sold x Purchase price (Products page), less goods returned on credit notes' : `Quantity sold x Purchase price, from ${baseCurrencyOf(ownerProfile)} at the exchange rate saved on each invoice`}
-                      </div>
-                      {cogs.noRate > 0 && (
-                        <div style={{ fontSize: '0.75rem', fontWeight: 400, color: 'var(--warn-text, #b45309)' }}>
-                          ⚠ {cogs.noRate} invoice{cogs.noRate !== 1 ? 's have' : ' has'} no exchange rate, so {cogs.noRate !== 1 ? 'their' : 'its'} cost is left out. Open the invoice and add the exchange rate next to its currency.
-                        </div>
-                      )}
-                      {cogs.missing.length > 0 && (
-                        <div style={{ fontSize: '0.75rem', fontWeight: 400, color: 'var(--warn-text, #b45309)' }}>
-                          ⚠ {cogs.missing.length} item{cogs.missing.length !== 1 ? 's' : ''} sold with no purchase price, counted at 0: {cogs.missing.slice(0, 3).join(', ')}{cogs.missing.length > 3 ? ` +${cogs.missing.length - 3} more` : ''}. Fill in the Purchase price on the Products page.
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ padding: '0.6rem 0', textAlign: 'right', color: '#dc2626', verticalAlign: 'top' }}>-{formatCurrency(cogs.cost, shownCurrency)}</td>
-                  </tr>
-                  <tr style={{ borderBottom: '2px solid var(--border)' }}>
-                    <td style={{ padding: '0.6rem 0', fontWeight: 700 }}>Gross Profit</td>
-                    <td style={{ padding: '0.6rem 0', textAlign: 'right', fontWeight: 700 }}>{formatCurrency(grossProfit, shownCurrency)}</td>
-                  </tr>
-                  <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '0.6rem 0', fontWeight: 500, color: 'var(--text-secondary)' }}>Total Expenses</td>
-                    <td style={{ padding: '0.6rem 0', textAlign: 'right', fontWeight: 600 }}>{formatCurrency(totalExpenseAmount, shownCurrency)}</td>
-                  </tr>
-                  <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '0.6rem 0', fontWeight: 500, color: 'var(--text-secondary)' }}>Less: GST on Expenses (ITC)</td>
-                    <td style={{ padding: '0.6rem 0', textAlign: 'right', color: '#059669' }}>-{formatCurrency(totalExpenseGST, shownCurrency)}</td>
-                  </tr>
-                  <tr style={{ borderBottom: '2px solid var(--border)' }}>
-                    <td style={{ padding: '0.6rem 0', fontWeight: 700 }}>Net Expenses</td>
-                    <td style={{ padding: '0.6rem 0', textAlign: 'right', fontWeight: 700 }}>{formatCurrency(expenseExGST, shownCurrency)}</td>
-                  </tr>
-                  <tr>
-                    <td style={{ padding: '1rem 0', fontWeight: 800, fontSize: '1.1rem' }}>
-                      Net {netProfit >= 0 ? 'Profit' : 'Loss'}
-                    </td>
-                    <td style={{ padding: '1rem 0', textAlign: 'right', fontWeight: 800, fontSize: '1.25rem', color: netProfit >= 0 ? '#059669' : '#dc2626' }}>
-                      {formatCurrency(netProfit, shownCurrency)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+            {/* v1.10.87 (maintainer: "this panel is not good looking") - the
+                statement in three groups with tinted subtotals and a coloured
+                result band; how it is worked out and any warning sit in a
+                Notes column beside it (they were squeezed into the table);
+                zero is plain ₹0.00, never a red or green "-₹0.00". */}
+            <div className="pl-wrap">
+              <div className="pl-statement">
+                <div className="pl-section">Income</div>
+                <div className="pl-row"><span>Sales (with GST)</span><span>{plMoney(totalRevenue)}</span></div>
+                <div className="pl-row"><span>Less: GST collected</span><span className={plTone(-totalTaxCollected)}>{plMoney(-totalTaxCollected)}</span></div>
+                <div className="pl-row pl-sub"><span>Net revenue</span><span>{plMoney(revenueExTax)}</span></div>
+
+                <div className="pl-section">Cost of sales</div>
+                <div className="pl-row"><span>Less: Cost of goods sold</span><span className={plTone(-cogs.cost)}>{plMoney(-cogs.cost)}</span></div>
+                <div className="pl-row pl-sub"><span>Gross profit{revenueExTax > 0 && <small> · margin {Math.round((grossProfit / revenueExTax) * 100)}%</small>}</span><span>{plMoney(grossProfit)}</span></div>
+
+                <div className="pl-section">Expenses</div>
+                <div className="pl-row"><span>Expenses (with GST)</span><span>{plMoney(totalExpenseAmount)}</span></div>
+                <div className="pl-row"><span>Less: GST on expenses (input credit)</span><span className={plTone(-totalExpenseGST, true)}>{plMoney(-totalExpenseGST)}</span></div>
+                <div className="pl-row pl-sub"><span>Net expenses</span><span>{plMoney(expenseExGST)}</span></div>
+
+                <div className={`pl-result ${netProfit >= 0 ? 'pl-result-profit' : 'pl-result-loss'}`}>
+                  <span>Net {netProfit >= 0 ? 'profit' : 'loss'}{revenueExTax > 0 && <small> · margin {Math.round((netProfit / revenueExTax) * 100)}%</small>}</span>
+                  <span>{formatCurrency(netProfit, shownCurrency)}</span>
+                </div>
+              </div>
+
+              <aside className="pl-notes" aria-label="How this is worked out">
+                <h4>How it is worked out</h4>
+                <p>Net revenue is your sales before GST. Cost of goods sold is {cogsShown ? 'the quantity sold × the purchase price of each product (Products page), less goods returned on credit notes' : `the quantity sold × purchase price, from ${baseCurrencyOf(ownerProfile)} at the exchange rate saved on each invoice`}. Expenses count without the GST you claim back.</p>
+                {allInInr && converted.missing.length > 0 && (
+                  <div className="notice notice-warn pl-note"><span>{converted.missing.length} invoice{converted.missing.length !== 1 ? 's are' : ' is'} left out: no exchange rate ({converted.missing.slice(0, 3).map(b => b.invoiceNumber).join(', ')}). Open {converted.missing.length !== 1 ? 'each' : 'it'} and add the rate next to the currency.</span></div>
+                )}
+                {cogs.noRate > 0 && (
+                  <div className="notice notice-warn pl-note"><span>{cogs.noRate} invoice{cogs.noRate !== 1 ? 's have' : ' has'} no exchange rate, so {cogs.noRate !== 1 ? 'their' : 'its'} cost is left out. Open the invoice and add the exchange rate next to its currency.</span></div>
+                )}
+                {cogs.missing.length > 0 && (
+                  <div className="notice notice-warn pl-note"><span><strong>{cogs.missing.length} item{cogs.missing.length !== 1 ? 's' : ''} sold with no purchase price</strong> are counted at ₹0 cost, so profit looks higher than it is: {cogs.missing.slice(0, 3).join(', ')}{cogs.missing.length > 3 ? ` and ${cogs.missing.length - 3} more` : ''}. Fill in the purchase price on the Products page (services can stay at 0).</span></div>
+                )}
+              </aside>
             </div>
           </div>
 
@@ -500,6 +486,11 @@ export default function ReportsView() {
         </>
       )}
 
+      {activeTab === 'overview' && (
+        <ReportsOverview bills={bills} expenses={expenses} purchases={purchases} products={products} profile={ownerProfile}
+          onOpenView={onOpenView} onOpenTab={setActiveTab} />
+      )}
+
       {activeTab === 'party' && <PartyOutstandingReport bills={bills} businessName={businessName} />}
 
       {activeTab === 'costcentres' && ccOn && (
@@ -511,6 +502,12 @@ export default function ReportsView() {
       {activeTab === 'stock' && <StockReport businessName={businessName} />}
 
       {activeTab === 'tds' && <TdsTcsReport bills={bills} businessName={businessName} onBillsChanged={loadData} />}
+
+      {activeTab === 'cashflow' && <CashFlowReport businessName={businessName} />}
+
+      {activeTab === 'balance' && <BalanceSheetReport businessName={businessName} />}
+
+      {activeTab === 'checks' && <CheckBooks onOpenView={onOpenView} />}
 
       {activeTab === 'aging' && (
         <>
@@ -556,7 +553,7 @@ export default function ReportsView() {
               <Search size={16} className="search-icon" />
               <input type="text" placeholder="Filter by client name..." value={agingSearch}
                 onChange={e => setAgingSearch(e.target.value)} className="search-input" />
-              {agingSearch && <button className="icon-btn" onClick={() => setAgingSearch('')}><X size={14} /></button>}
+              {agingSearch && <button className="icon-btn" onClick={() => setAgingSearch('')} title="Clear the search"><X size={14} /></button>}
             </div>
           </div>
 
@@ -643,7 +640,7 @@ export default function ReportsView() {
         const topByRevenue = [...clientArr].sort((a, b) => b.revenue - a.revenue).slice(0, 10);
         const worstPayers = clientArr.filter(c => c.outstanding > 0).sort((a, b) => b.outstanding - a.outstanding).slice(0, 10);
         return (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '1rem' }}>
+          <div className="report-grid">
             <div className="glass-panel" style={{ padding: '1.25rem' }}>
               <h3 style={{ marginTop: 0, fontSize: '1rem' }}>🏆 Top clients by revenue<HelpButton title="Top clients by revenue" doc="reports#top-clients" size={16} /></h3>
               {topByRevenue.length === 0 ? <p className="text-muted">No client data for this period.</p> : (
@@ -734,7 +731,7 @@ export default function ReportsView() {
         const bestSellers = [...productArr].sort((a, b) => b.revenue - a.revenue).slice(0, 10);
         const mostSoldByUnits = [...productArr].sort((a, b) => b.qty - a.qty).slice(0, 10);
         return (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '1rem' }}>
+          <div className="report-grid">
             <div className="glass-panel" style={{ padding: '0.75rem 1rem', gridColumn: '1 / -1', display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
               <input type="text" className="form-input" style={{ width: 200 }} aria-label="Item" placeholder="Item name..." value={prodFilter.item} onChange={(e) => setPF('item', e.target.value)} />
               {cats.length > 0 && (
@@ -751,6 +748,8 @@ export default function ReportsView() {
               )}
               <input type="text" className="form-input" style={{ width: 210 }} aria-label="Serial number" placeholder="Serial no. / IMEI..." value={prodFilter.serial} onChange={(e) => setPF('serial', e.target.value)} />
               <HelpButton title="Filtering the product report" doc="reports#product-filters" size={16} />
+              {/* v1.10.88 (#223) - every item sold in a chosen month, as Excel (all invoices of that month, not the period above). */}
+              <span style={{ marginLeft: 'auto' }}><MonthItemExport bills={bills} businessName={businessName} /></span>
             </div>
             {prodFilter.serial.trim().length >= 3 && (
               <div className="glass-panel" style={{ padding: '1rem 1.25rem', gridColumn: '1 / -1' }} aria-label="Serial number trail">

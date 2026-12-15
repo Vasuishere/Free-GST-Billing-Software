@@ -9,6 +9,7 @@ const pages = {
   inventory: '/products',
   expenses: '/expenses',
   purchases: '/purchases',
+  suppliers: '/suppliers',
   inquiries: '/inquiries',
   recurring: '/recurring',
   receipts: '/receipts',

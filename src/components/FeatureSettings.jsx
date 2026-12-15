@@ -6,6 +6,7 @@ import { getPrintSettings, savePrintSettings, PRINT_SETTINGS_EVENT } from '../ut
 import { menuGroups, normalOrder, stepGroup, hiddenItems } from '../utils/menuGroups';
 import { openCustomiseMenu } from './MenuCustomise';
 import { getEnabledModules, setEnabledModules, getBusinessType, setBusinessType, getMenuOrder, setMenuOrder, onMenuChanged, setMenuClosed, getMenuHidden, setMenuHidden, getAllRecurring, patchInvoiceDefaults, getPriceLevelNames, setPriceLevelNames, applyTypeTerms } from '../store';
+import { BUSINESS_SETTINGS_EVENT } from '../utils/businessSwitch';
 import { PriceLevelNames } from './PriceLevelFields';
 import { levelNameProblem } from '../utils/listCsv';
 import { toast } from './Toast';
@@ -46,7 +47,7 @@ export function useFeatureDraft() {
     }
     if (typeChanged && draft.type) {
       setBusinessType(draft.type);
-      patchInvoiceDefaults(invoiceDefaultsForType(draft.type));
+      patchInvoiceDefaults(invoiceDefaultsForType(draft.type, saved.type));
       // v1.10.86 - one Business type picker: it also sets the print style
       // (Print & PDF shows which) and rewords the starting Standard Terms.
       savePrintSettings(printStyleForType(getPrintSettings(), draft.type));
@@ -65,6 +66,18 @@ export function useFeatureDraft() {
     if (orderKey(draft.order) === orderKey(saved.order)) setDraft(d => ({ ...d, order }));
     setSaved(sv => ({ ...sv, order }));
   }), [saved.order, draft.order]);
+  // v1.10.89 (#279) - another business opened: show its type and features. What
+  // is ticked but not saved stays when they are the same (a business just added).
+  useEffect(() => {
+    const reload = () => {
+      const now = readSaved();
+      if (JSON.stringify(now) === JSON.stringify(saved)) return;
+      setSaved(now);
+      setDraft(now);
+    };
+    window.addEventListener(BUSINESS_SETTINGS_EVENT, reload);
+    return () => window.removeEventListener(BUSINESS_SETTINGS_EVENT, reload);
+  }, [saved]);
   return { draft, setDraft, saved, changes, unsaved, save, discard };
 }
 
@@ -102,8 +115,9 @@ export function BusinessTypePanel({ features }) {
   return (
     <div id="section-biztype" className="glass-panel p-6 mb-6" style={{ order: 0 }}>
       <h3 className="section-title" style={{ marginTop: 0, marginBottom: '0.25rem' }}>Business type <HelpButton title="Business type" doc="settings#business-type" size={16} style={{ marginLeft: 6 }} /></h3>
+      <p className="save-note">Click Save all changes at the bottom.</p>
       <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
-        Pick what kind of business you run. The tick boxes in Features are filled in for that business, and the print style and the starting terms follow it; nothing changes until you save.
+        Pick what kind of business this is. Each business keeps its own type, features, print style and starting terms. The tick boxes in Features are filled in for that business, and the print style and the starting terms follow it; nothing changes until you save.
       </p>
       <p style={{ fontSize: '0.85rem', margin: '0.85rem 0' }}>
         Your business type: <strong>{chosen ? chosen.label : 'Not chosen yet'}</strong>
@@ -115,7 +129,7 @@ export function BusinessTypePanel({ features }) {
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.6rem' }}>
         {BUSINESS_TYPES.map(type => (
-          <button key={type.id} type="button" onClick={() => choose(type)}
+          <button title={`Pick ${type.label} as your business type`} key={type.id} type="button" onClick={() => choose(type)}
             className={`type-chip ${draft.type === type.id ? 'type-chip-active' : ''}`}
             aria-pressed={draft.type === type.id}
             style={{ textAlign: 'left', padding: '0.7rem 0.85rem', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.2rem' }}>
@@ -202,7 +216,14 @@ export function FeaturesPanel({ features, regionMode }) {
                   <button type="button" className="icon-btn" disabled={stuck(item.id, 1)} onClick={() => move(item.id, 1)}
                     aria-label={`Move ${item.label} down`} title="Move down" style={{ padding: 2 }}><ChevronDown size={16} /></button>
                 </span>
-                {mod && !mod.core ? (
+                {/* v1.10.88 - Suppliers has no switch of its own: it follows Purchases. */}
+                {mod && !mod.core && mod.label !== item.label ? (
+                  <span style={{ fontSize: '0.8rem', flex: 1, minWidth: 0 }}>
+                    <span style={{ fontWeight: 600 }}>{item.label}</span>
+                    <span style={{ ...muted, marginLeft: '0.4rem' }}>(on with {mod.label})</span>
+                    <span style={{ ...muted, display: 'block' }}>{item.help}</span>
+                  </span>
+                ) : mod && !mod.core ? (
                   <Check id={mod.id} label={item.label} help={item.help} modules={draft.modules} onToggle={toggle} note={notes[mod.id]} />
                 ) : (
                   <span style={{ fontSize: '0.8rem', flex: 1, minWidth: 0 }}>
@@ -224,11 +245,12 @@ export function FeaturesPanel({ features, regionMode }) {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
         <div>
           <h3 className="section-title" style={{ marginTop: 0, marginBottom: '0.25rem' }}>Features <HelpButton title="Features" doc="settings#features" size={16} style={{ marginLeft: 6 }} /></h3>
+          <p className="save-note">Click Save all changes at the bottom. Customise menu… saves at once.</p>
           <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
             Tick what you want to see, untick what you don't, then click <strong>Save all changes</strong>. Unticked things disappear from the menu and screens; your data stays untouched.
           </p>
         </div>
-        <button type="button" className="btn btn-secondary" onClick={reset} style={{ fontSize: '0.78rem', padding: '0.35rem 0.7rem' }}>
+        <button title="Tick and untick features back to the usual set" type="button" className="btn btn-secondary" onClick={reset} style={{ fontSize: '0.78rem', padding: '0.35rem 0.7rem' }}>
           {type ? 'Reset to my business type' : 'Reset to default'}
         </button>
       </div>
@@ -239,15 +261,15 @@ export function FeaturesPanel({ features, regionMode }) {
         <span style={muted}>
           {/* v1.10.86 - groups; Customise menu changes this same order. */}
           Use the arrows to change the order and the groups.{' '}
-          {draft.order.length > 0 && <button type="button" onClick={() => setDraft({ ...draft, order: [] })} style={{ fontSize: '0.72rem', background: 'none', border: 0, color: 'var(--primary)', cursor: 'pointer', padding: 0 }}>Reset menu</button>}
+          {draft.order.length > 0 && <button title="Put the menu back in its usual order" type="button" onClick={() => setDraft({ ...draft, order: [] })} style={{ fontSize: '0.72rem', background: 'none', border: 0, color: 'var(--primary)', cursor: 'pointer', padding: 0 }}>Reset menu</button>}
         </span>
         {/* v1.10.86 - the same window as the pencil at the top of the menu: open / closed groups and items out of the menu. */}
-        <button type="button" className="btn btn-secondary" onClick={openCustomiseMenu} style={{ fontSize: '0.78rem', padding: '0.35rem 0.7rem', marginLeft: 'auto' }}>Customise menu…</button>
+        <button title="Open the window to group, order and hide menu items" type="button" className="btn btn-secondary" onClick={openCustomiseMenu} style={{ fontSize: '0.78rem', padding: '0.35rem 0.7rem', marginLeft: 'auto' }}>Customise menu…</button>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.75rem' }}>
         {renderSection('main', 'Top of the menu')}
         {renderSection('bottom', 'Bottom of the menu')}
-        {renderSection('top', 'Buttons at the top right')}
+        {renderSection('top', 'The bell and the gear menu (top right)')}
       </div>
 
       <h4 style={{ margin: '1.25rem 0 0.5rem', fontSize: '0.92rem' }}>Features inside screens <HelpButton title="Features inside screens" doc="settings#features-inside-screens" size={16} style={{ marginLeft: 6 }} /></h4>

@@ -133,7 +133,7 @@ export const DEFAULT_PRINT_SETTINGS = {
   // paths exist: `corporate` → classic + CSS class variant,
   // `minimalist` → minimal + CSS class variant. See InvoicePreview.jsx
   // `pdfStyleRaw` mapping (audit L8 comment fix). --
-  pdfTemplate: 'modern',     // 'modern' | 'classic' | 'minimal' | 'corporate' | 'minimalist'
+  pdfTemplate: 'modern',     // 'modern' | 'classic' | 'minimal' | 'corporate' | 'minimalist' | 'compact-gst'
 
   // -- Company letterhead --
   letterheadEnabled: false,
@@ -468,6 +468,15 @@ export function formatDate(dateStr, settings) {
     case 'dd-mon-yyyy':
     default: return `${dd} ${mon} ${yyyy}`;
   }
+}
+
+// v1.10.87 (#230) - when an invoice was made, for "Date & time" on the
+// invoice: the date as Print Settings formats it, then "3:12 pm" (local time).
+export function formatDateTime(when, settings = {}) {
+  const d = new Date(when);
+  if (!when || isNaN(d.getTime())) return '';
+  const h = d.getHours();
+  return `${formatDate(d.toISOString(), settings)}, ${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
 }
 
 // ============================================================================

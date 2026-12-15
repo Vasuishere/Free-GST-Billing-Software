@@ -7,6 +7,896 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased] - planned for Saturday 19 December 2026 (v1.10.90)
+
+### Fixed
+- **Back up now** shows a progress bar and the folder it is saving to, then the
+  ZIP file's name, size and place with an **Open folder** button. Close the bell
+  or reload the page and the same backup is still there; a second click no
+  longer starts a second one (ERR-120).
+- When Windows blocks the Documents folder, the app now says where the backup
+  really went, and **Open Backups Folder** opens that place (ERR-120).
+- The backup ZIP is much smaller and faster: it holds your books, without the 30
+  daily copies. A restore leaves the daily copies and paired phones on the PC as
+  they are. The backup before a Windows ZIP update is faster too (ERR-121).
+- The private key used for phone access no longer goes into backup ZIPs (ERR-121).
+- Invoices no longer stop opening when a big logo, signature or stamp is in
+  hundreds of them ("Invalid string length"). Each picture is now kept once, not
+  copied into every invoice, and the app fixes saved invoices by itself the
+  first time it opens (a minute or so for very big books). The old daily
+  backup copies get smaller too (ERR-122).
+- Any size of logo, signature or stamp can be uploaded: the app makes it small
+  enough for an invoice itself, and a see-through signature or stamp stays
+  see-through.
+- When something cannot be loaded or saved, the screen now says what went wrong,
+  with **Copy details** and **Report this problem**, instead of staying empty.
+
+### Changed
+- Daily backups: the last 14 days are kept, plus one copy of each month for a
+  year (was the last 30 days).
+
+---
+
+## [1.10.89] - 2026-12-13
+
+### How to update
+
+**Current version:** 1.10.88  →  **New version:** 1.10.89
+
+#### If the in-app Update button works for you (1.10.73 and later)
+1. Open the app and click **Update to v1.10.89** in the menu, or
+   **Settings → App & updates → Update Now**.
+2. A progress screen shows while it updates. When it says it is done, reload
+   the page.
+
+#### Installed with the Windows Setup
+Click **Update Now** in the app (or right-click the icon near the clock →
+**Check for updates**). Nothing to download by hand. If the update stops with
+"Could not find file 'FreeGSTBill Backups'" (#225), download
+`Free-GST-Billing-Windows-Setup.exe` from the Releases page and run it once.
+
+#### On 1.10.72 or older
+Use the launcher: **More options → Update to the latest version**, then
+**Open App**.
+
+#### If that does not work (or you are unsure)
+1. Download `Free-GST-Billing.zip` from the
+   [Releases page](https://github.com/IamRamgarhia/Free-GST-Billing-Software/releases/latest).
+2. Close the app (**Settings → App & updates → Stop Server**, or the launcher's
+   **More options → Stop the app**).
+3. **Right-click the ZIP → Extract All.** Do not open anything while still inside the ZIP.
+4. Extract over your existing Free GST Billing folder, replacing files when asked.
+5. Double-click **Free GST Billing - WINDOWS**.
+
+#### Mac
+Use the **Update** button in the app. **Never drag the new folder over the
+old one on a Mac**: Finder's Replace swaps the whole folder, including
+`_system/data` with your invoices. Step by step:
+[Updating on a Mac](https://dicecodes.com/free-gst-software-documentation/update.html#mac).
+
+#### Linux / NAS
+Run `update-unix.sh` from the `_system` folder, or extract the new ZIP over
+the old folder. Restart the app afterwards. The `.deb` and the AppImage:
+download the new file and install or use it instead of the old one.
+**Docker:** put `1.10.89` in the `image:` line of your `docker-compose.yml`,
+then `docker compose pull` and `docker compose up -d`.
+
+Your invoices, clients, products and settings are never touched by an update;
+a backup is made first.
+
+From now on new features come **once a month**, on the first Saturday; the next one is planned for **Saturday 2 January 2027**. Bug fixes come **every week**, and urgent fixes straight away.
+
+If the app helps you, a ⭐ on [GitHub](https://github.com/IamRamgarhia/Free-GST-Billing-Software) helps other businesses find it.
+
+### Fixed
+- **Bank accounts kept when you switch business (#151).** Changes saved in
+  Settings (bank accounts, logo, address) were lost when you switched business
+  in the sidebar and came back. An account that could not be saved now says so.
+  Thanks @fulbandhemanish-droid.
+- **Signature and stamp with the system-generated note (#285, #280).** Choose
+  in Print & PDF → Signature on invoices: signature and stamp with the note, or
+  the note only. Each business has its own choice.
+  Thanks @theaitechstudio and @sangwanmail-eng.
+- **Each business keeps its own settings (#279):** business type, features,
+  print style, what a new invoice starts with and its terms.
+  Thanks @kim-cmyk802.
+- **Imported purchase bills show straight away (#278).** Bills of an older year
+  were saved but hidden by the year filter. The import also names each bill it
+  skipped.
+  Thanks @AmanKrSarkar.
+- **Suppliers (#272).** Saving a purchase bill saves its new supplier too, and
+  "Add … from your bills" adds the suppliers of older bills.
+  Thanks @fnsolutions2020.
+- **Opening balance dated after an expense (#273).** The app now tells you when
+  an expense will not reduce a balance, and why.
+  Thanks @AmanKrSarkar.
+- **Letters no longer overlap in the PDF (#290).** On some PCs the letters and
+  words ran into each other, and bold text came out extra heavy.
+  Thanks @sanalvv.
+- **Thinner, even table lines in the PDF (#290)** for the Boxed grid and Tally
+  designs.
+- **A saved invoice keeps its bank details.** Saving it again could store
+  today's details on it. To bring an old invoice up to date, use the new button
+  under "Payment account on this invoice".
+- **A freelancer's new invoice always starts in Services.** One click on Goods
+  used to change every later invoice.
+- **New invoices start with the terms you picked last.** "Insert preset (by
+  business type)" went back to "Pick a business type" on every new invoice.
+- **The first invoice of a business with its own numbering** could show the
+  shared number after you switched to it.
+- **PDFs of thermal and A5 invoices** sent on WhatsApp are on their own paper
+  size, not blown up to A4, and no longer get a blank second page.
+- **Thermal receipt:** a long amount no longer breaks onto two lines.
+- **First open on a new computer** goes straight to the Welcome window. On a
+  slow PC the Dashboard showed for a few seconds first.
+
+### Changed
+- **One Customise button, always in the top bar.** It opens one window with a
+  tab for each part and a small live preview, instead of the long list. Back,
+  Save, Print and the total are now in one row, so the form gets more room.
+- **Forms fit the screen.** Add Client, Supplier, Expense, Receipt and Bank
+  account open wider on a computer, so there is no scrolling. Save and Cancel
+  stay in sight on every form.
+- **Shorter item lines.** The line's Discount opens with "+ Discount" (tick
+  "Show the Discount box on every line" to keep it open), and the whole-bill
+  discount with "+ Discount on the whole bill".
+- **The invoice screen follows your business type.** A freelancer no longer sees
+  Delivery charges, Received now, Prices include tax, or vehicle and dispatch
+  boxes. Tick what you need in Customise. A filled box always shows.
+
+### Added
+- **Download PDF in the invoice list.** Tick one invoice and the bar shows one
+  Download PDF button. It is in each row's ⋯ menu too.
+- **Spelling help from Windows.** A misspelled word is underlined in red while
+  you type; right-click it to pick the right one. Not on names, GSTINs or codes.
+- **Preview invoice in Settings.** One button beside Save all changes shows a
+  sample invoice with your logo, design, terms and bank account, before you save.
+- **Compact GST layout (#257),** by @mtk3281: everything in one thin-lined frame
+  with small text, for A4 and A5.
+- **Your own expense categories (#269).** Type any name in the Category box.
+  Thanks @ahmadajaz.
+- **Drug licence number (#277)** for your business, clients and suppliers.
+  Yours and the client's print under the GSTIN.
+  Thanks @narayanbhatjoshi.
+- **Save your own terms from the invoice.** Write them on the invoice, click
+  "Save these terms for later" and pick them on any invoice. You can update a
+  saved one, or make new invoices start with it.
+- **Bold, italic and text size for the item name and description,** in the Line
+  Items settings.
+- **Paid by on the thermal receipt (#271):** Cash, UPI and so on, under the
+  total. Customise can hide it.
+  Thanks @PurpleHazecbe.
+
+---
+
+## [1.10.88] - 2026-12-05
+
+### How to update
+
+**Current version:** 1.10.87  →  **New version:** 1.10.88
+
+#### If the in-app Update button works for you (1.10.73 and later)
+1. Open the app and click **Update to v1.10.88** in the menu, or
+   **Settings → App & updates → Update Now**.
+2. A progress screen shows while it updates. When it says it is done, reload
+   the page.
+
+#### Installed with the Windows Setup
+Click **Update Now** in the app (or right-click the icon near the clock →
+**Check for updates**). Nothing to download by hand. If the update stops with
+"Could not find file 'FreeGSTBill Backups'" (#225), download
+`Free-GST-Billing-Windows-Setup.exe` from the Releases page and run it once.
+
+#### On 1.10.72 or older
+Use the launcher: **More options → Update to the latest version**, then
+**Open App**.
+
+#### If that does not work (or you are unsure)
+1. Download `Free-GST-Billing.zip` from the
+   [Releases page](https://github.com/IamRamgarhia/Free-GST-Billing-Software/releases/latest).
+2. Close the app (**Settings → App & updates → Stop Server**, or the launcher's
+   **More options → Stop the app**).
+3. **Right-click the ZIP → Extract All.** Do not open anything while still inside the ZIP.
+4. Extract over your existing Free GST Billing folder, replacing files when asked.
+5. Double-click **Free GST Billing - WINDOWS**.
+
+#### Mac
+Use the **Update** button in the app. **Never drag the new folder over the
+old one on a Mac**: Finder's Replace swaps the whole folder, including
+`_system/data` with your invoices. Step by step:
+[Updating on a Mac](https://dicecodes.com/free-gst-software-documentation/update.html#mac).
+
+#### Linux / NAS
+Run `update-unix.sh` from the `_system` folder, or extract the new ZIP over
+the old folder. Restart the app afterwards. The `.deb` and the AppImage:
+download the new file and install or use it instead of the old one.
+**Docker:** put `1.10.88` in the `image:` line of your `docker-compose.yml`,
+then `docker compose pull` and `docker compose up -d`.
+
+Your invoices, clients, products and settings are never touched by an update;
+a backup is made first.
+
+From now on new features come **once a month**, on the first Saturday; the next one is planned for **Saturday 2 January 2027**. Bug fixes come **every week**, and urgent fixes straight away.
+
+If the app helps you, a ⭐ on [GitHub](https://github.com/IamRamgarhia/Free-GST-Billing-Software) helps other businesses find it.
+
+
+### Added
+- **TDS on a receipt (#258).** New / Edit Payment Receipt against one invoice
+  has the Dashboard's **Client deducted TDS** tick: section, then the rate or
+  the TDS amount (each fills the other), and a line "Received ₹X + TDS ₹Y =
+  ₹Z settles the invoice". Saving puts the TDS on the invoice exactly as the
+  Dashboard does (TDS & TCS report, balance), then the receipt's payment.
+- **Totals for: Today and Yesterday (#261).** The Dashboard cards can show one
+  day: the invoices dated today, or yesterday.
+- **Shortcuts to screens (#260).** Ctrl+Alt+P Products, Ctrl+Alt+B Purchases,
+  Ctrl+Alt+C Cash & bank, Ctrl+Alt+R Reports, Ctrl+Alt+E Expenses (when the
+  screen is switched on, and not while typing in a box). Listed in Ctrl+/.
+- **Cash & bank (#245, #148, #189).** The Cash book menu item is now **Cash &
+  bank**, with a new **Accounts** tab: Cash in hand and a card for each bank
+  account in Settings, with its balance today. Every payment, receipt,
+  expense and supplier payment lands in an account by itself: Cash for cash,
+  else the bank account chosen on the form, the one printed on the invoice, or
+  your default bank. Set an **opening balance** for each account as on a date.
+- **Move money:** cash to bank (deposit), bank to cash (withdrawal), bank to
+  bank, **Owner put money in** and **Owner took money out**. Both balances
+  change at once, and the cash book shows the cash side.
+- **A ledger for each account**, for any dates: opening balance, each line
+  with its running balance and a link to its invoice, receipt, expense or
+  bill, and the closing balance. Print / PDF, Excel and CSV.
+- **Bank account on payment forms.** With two or more bank accounts, Record
+  Payment, Receipts, Expenses, Record payment to supplier and Pay opening
+  balance (Suppliers) show a small Bank account box. Leave it at Usual account, or pick one.
+- **Reports → Cash flow:** money in and out by kind (from clients, to
+  suppliers, expenses, owner's money, moves between accounts) for cash and
+  each bank account, with opening and closing balances.
+- **Reports → Balance sheet** as on any date: cash and bank, what clients owe,
+  closing stock, what you owe suppliers, GST to pay and more, with the owner's
+  capital and how your records explain it. Worked out from your books, not an
+  audited statement.
+- **Any bank in Bank matching.** Besides SBI, HDFC, ICICI, Axis, Kotak, PNB
+  and Yes Bank, pick **Other bank (type its name)** to import a statement from
+  any bank under its own name.
+- **Reports → Overview**, a new first tab: the business on one page. Pick This
+  month, This quarter, Financial year or your own dates, and switch on
+  **Compare with last year** to see ▲ / ▼ % on the cards. Eight cards (Sales,
+  Received, Purchases, Expenses, Profit, GST to pay, To receive, To pay
+  suppliers) and charts: money in vs money out by month, sales against the
+  same months last year, what clients owe by age (with how many days clients
+  take to pay and who owes most), top 10 clients, top products with profit
+  and margin, products not selling for 90 days, low stock, GST by month after
+  input credit, how you were paid (UPI, bank, cash...), expenses by category,
+  busiest days, sales by state and purchases by supplier. Click a card, a month
+  or a row to open its list. **Print / PDF** prints the page. Every figure
+  uses the same rules as the other reports and GSTR-3B.
+- **Month-wise item sales in Excel (#223).** In Reports → Product
+  Performance, pick a month and download every item sold that month: date,
+  invoice, customer, mobile, GSTIN, item, HSN, quantity, taxable value and GST,
+  with a total. Its totals match GSTR-1 for the month.
+- **Accessibility switches:** High contrast, Bigger buttons and spacing,
+  Reduce motion, and Always show keyboard focus. Find them in the new gear menu
+  at the top right, or in Settings → Appearance. Invoices, PDFs and prints do
+  not change.
+- **Search in Settings.** A box at the top of Settings finds any setting by a
+  word, such as PAN, prefix or backup. Click a result and Settings opens that
+  tab and shows you the card. Ctrl+K finds the same settings, now with the
+  tab's name.
+- **A new Invoices tab in Settings** for everything about your invoices:
+  Invoice Number Format, New invoice starts with, Terms & conditions, your own
+  tax rates and Round off. Nothing you set before changes; only where it is
+  shown moved.
+- **Dark mode switch in Settings → Appearance.** It and the gear menu's Dark
+  mode always agree.
+- **TDS on purchase bills, worked out for you (#180, part 2).** Tick
+  **TDS deducted**, choose **Payment for** (Contractor work, Professional fees,
+  Rent of building, Commission, Purchase of goods...) and the app picks the
+  section of the Income-tax Act, 2025 and its rate. It shows the old section
+  too (393(1) Sl. 6(i), was 194C). For a contractor the PAN tells it 1%
+  (individual / HUF) or 2% (others). You can still change the section, the
+  rate or the amount.
+- **The limits are checked.** For bills from 1 April 2026 the app adds up the
+  year's bills from that supplier for that kind of payment: no TDS until
+  ₹30,000 a bill or ₹1,00,000 a year for contractors, ₹50,000 a year for
+  professional and technical fees, ₹20,000 a year for commission, ₹50,000 a
+  month for rent, and only above ₹50 lakh for purchase of goods. When a bill
+  crosses a yearly limit, it takes the earlier bills too, as the law says, and
+  tells you.
+- **No PAN, higher rate.** A supplier without a valid PAN gets TDS at 20%, or
+  5% for purchase of goods (section 397(2) of the 2025 Act, old 206AA). Type
+  the PAN on the bill when there is no GSTIN.
+- **Quarterly TDS summary for your CA** in Reports → TDS & TCS: every purchase
+  bill with TDS by quarter, section and supplier, with PAN, amount paid, TDS
+  and date, and the section under both Acts. Download it as Excel or CSV. It
+  is a working list for your CA, not a return file.
+- **TCS on overseas tour packages** (section 394(1) Table Sl. 8, 2%) can now
+  be picked on an invoice.
+- **TCS from a buyer without a PAN (#180).** When the client has no GSTIN and
+  no PAN, an invoice's TCS goes up by itself to the higher rate: twice the
+  usual rate, at least 5% and at most 20% (section 397(2) of the 2025 Act,
+  old 206CC). A note says so, and you can still type a rate. Clients have an
+  optional PAN box (with TDS & TCS on), and Reports → TDS & TCS marks these
+  invoices "No PAN".
+- **Buyer's PAN on invoices with TCS.** An invoice that collects TCS prints
+  "PAN: ABCDE1234F" under the buyer (from the client's PAN, or their GSTIN),
+  or "PAN: not given" when there is none, as section 397(2)(h) of the 2025 Act
+  asks. Invoices without TCS print as before.
+- **Delivery challans from a sales order pick batches.** With Batch and expiry
+  on, each line starts on the batch that expires first and is not expired. If
+  one batch does not have enough, the line is split across the next batches;
+  what is left stays Unbatched. The order still counts every line.
+- **Total incl. GST column (#253).** Customise invoice → Items table →
+  **Total incl. GST column** (off to start) prints each line's price with its
+  GST and cess after the Amount column, in every A4/PDF design, so buyers see
+  what one line really costs. The taxable Amount and the GST stay on the bill.
+- **Batch running short.** When a sale or delivery challan takes more than
+  the chosen batch (or Unbatched stock) has left, the line says "Only N left
+  in batch X." The bill still saves.
+- **Batch number and expiry, for medicine businesses** (#229, #192). An
+  optional switch: Settings → Features → Batch and expiry. Tick Track batches
+  on a product, and its purchase bill lines take the batch no., the expiry
+  month (03/2027) and the batch's MRP. On an invoice the line picks the batch
+  that expires first; an expired batch asks before it is sold. Credit notes,
+  returns to the supplier, edits and deletes move batch stock the same way as
+  product stock. Products shows the stock of each batch (stock from before is
+  "Unbatched" and can be sold), the stock report lists the batches, and the
+  bell reminds you of batches expiring within 90 days (change it next to the
+  low-stock setting) or expired with stock left. Printed invoices show Batch
+  and Exp. columns when a line has a batch. With the switch off, nothing
+  changes.
+- **E-invoice checks before the file is made (they never stop it).** Tick the
+  new **Turnover last year ₹10 crore or more** in Settings → Business details
+  (GSTR filing details), and an invoice dated more than 30 days ago gets a
+  note: the e-invoice portal refuses it. And a PIN code that is not in the
+  state (for example 110001 with Punjab) is pointed out, for you and for the
+  client, using the portal's own PIN code list.
+- **Gentle GST rate reminders on the invoice.** A yellow note under a line
+  dated on or after the change: 28% was removed from 1 Feb 2026, 12% for goods
+  from 22 Sep 2025, and compensation cess is nil on all goods from 1 Feb 2026.
+  The GSTR-1 checks list invoices with cess from 1 Feb 2026 too. Nothing is
+  blocked, and no saved rate is changed.
+- **Returned item condition on credit notes (#240).** Each item line of a
+  credit note has a small **Condition** list: Good, Damaged, Wrong item, Used,
+  Missing or Lost. Good items go back into stock (and into their batch); the
+  others are credited to the client but do not go back into stock. Credit
+  notes saved before count as Good, as they always did.
+- **E-way bill from a godown (#241).** In Settings → Business → Business
+  details, tick **Goods leave from a separate godown** and fill in its
+  address. The e-way bill file then shows the godown as Dispatch From. Beside
+  the E-Way Bill button, **Dispatch from: Godown / Office** picks it for each
+  bill. When the invoice has a **Ship to** address, the file sends the goods
+  there, with the buyer still the Billed To client.
+- **Row spacing for A4 and A5 invoices (#246).** Print & PDF → Invoice design
+  → Row spacing: Compact, Normal or Roomy. Compact puts the item rows closer
+  together, so more items fit on a page and you use less paper. It works in
+  every layout, Boxed grid and Tally style too, on screen, in the PDF and on
+  paper. Normal looks exactly as before. (It was "Row density", lower down the
+  tab; your choice is kept.)
+- **Reverse charge line can be hidden (#246).** Customise invoice →
+  Compliance flags → Reverse charge line. Untick it and "Reverse Charge: No"
+  is left off the invoice; an invoice under reverse charge always prints
+  "Reverse Charge: Yes". GST Rule 46(p) asks a tax invoice to say whether
+  reverse charge applies, so hide it only if your CA agrees.
+- **EAN-13 barcodes on labels (#137).** A product code of exactly 13 digits
+  with a correct check digit (a GS1 code, as on branded goods) now prints as
+  EAN-13, which retail chains expect. Other codes still print as Code 128.
+  Scanning works as before. GST law does not require barcodes; if you sell
+  through retail chains, get GS1 India codes and type them in.
+- **Online orders: returns and RTO (#239, part 1).** For Amazon, Flipkart,
+  Meesho and courier sellers; off to start (Settings → Features → Invoice
+  screen). Scan a returned parcel's label (or type its order ID or AWB) on the
+  Dashboard and click **RTO / return**: choose RTO or Customer return, how many
+  of each item came back (never more than sold, less earlier returns) and its
+  condition. **Make credit note** opens the credit note linked to the invoice;
+  only Good items go back into stock, and nothing goes into Purchases. A new
+  **Returns** tab on the Dashboard lists them by period, type and claim, with
+  RTO and customer return counts and value, the value not Good, claim money
+  received and the loss, by product and by marketplace / courier, and the open
+  claims with days pending (Print / PDF, Excel, CSV). **Claim** keeps the
+  claim's status (To be filed, Filed, Approved, Rejected), ticket ID, amounts,
+  dates and the packing / unboxing video link; it never changes the credit
+  note's GST or stock.
+
+- **Opening balance for suppliers (#238).** In Purchases → Suppliers, add or
+  edit a supplier and fill in **Opening balance**, **As on** and **It is**
+  (You owe them / They owe you), like the opening balance on clients. It
+  shows in the Supplier statement, in Reports → Party Outstanding (You owe
+  suppliers) and under the Owed to suppliers card. To pay it, click the green
+  ₹ button on the supplier's row (**Pay opening balance**): a payment on no
+  bill, by cash, UPI, bank, cheque or card. Cash payments show in the Cash
+  book.
+
+- **Sell kits straight from stock (#244).** With Manufacturing on, tick
+  **Kit: sell from its items** on a product (a school kit, a gift hamper) and
+  list what goes in one kit. Selling the kit on an invoice or challan takes
+  its items out of stock (2 kits: 20 pencils, 10 erasers, 8 notebooks); no
+  need to Make kits first. Price and GST stay the kit's. Cancel, edit, delete
+  and credit notes put the items back. Products and the invoice's product list
+  show how many kits the items' stock allows.
+- **Check my books (Reports).** A new tab lists what to fix in your books,
+  each with a count and a button to the place that fixes it: invoices with an
+  item that has no HSN code, clients with no state, products with stock below
+  zero, cash or bank accounts with no opening balance, the balance sheet's
+  "Not explained by the records" amount, and purchase bills with GST but no
+  supplier's bill no. or GSTIN. Also in quick search: Ctrl + K, type "check".
+- **Backup reminder in the bell.** When no backup copy has been made off the
+  computer for 7 days (a backup ZIP or an Export), the bell says "Your last
+  backup was N days ago". **Back up now** makes the ZIP; copy it to a USB stick
+  or Google Drive. **Not now** hides it for 7 days. The daily backups on the
+  computer itself carry on as before.
+- **More reminders in the bell**, each with a button to the screen that
+  handles it: a recurring invoice coming in the next 3 days ("Rent invoice
+  for Ravi Traders will be made on 5 Dec"), recurring invoices ended or
+  ending this month, quotations not turned into an invoice after 7 days,
+  challans and sales orders not invoiced after 7 days, clients over their
+  credit limit, bank statement lines still to match a week after the import,
+  return claims waiting over 30 days (with returns and RTO on), "Deposit ₹X
+  TDS by 7 Dec" when you deducted TDS on purchase bills (or collected TCS)
+  last month, the quarterly TDS summary for your CA a week before it is due,
+  advance tax a week before 15 Jun / Sep / Dec / Mar (with the Income tax
+  screen on), and, in the first two weeks of April, the new financial year:
+  check your invoice prefixes, close last year's books and make a backup.
+  Red dots on Recurring, Clients, Cash & bank and Dashboard follow them.
+- **Settings → Features → Reminders**: a tick box for every kind of
+  reminder in the bell, old and new (the backup reminder too). Untick one to
+  stop it in the bell and its red dot. The TDS and advance tax ones start
+  ticked only when you use TDS / TCS or the Income tax screen.
+- **Suppliers in the menu**, in Stock & buying after Purchases: it opens
+  Purchases on its Suppliers tab. It shows when Purchases is on.
+- **Ctrl + Alt + N** opens a new purchase bill from any screen (not while
+  typing in a box). Quick search (Ctrl + K) also has **New purchase bill**,
+  **Record payment (new receipt)** and **Check my books**.
+- **Getting started has a fifth step:** set your cash and bank opening
+  balances. It ticks itself once cash and every bank account have one, opens
+  Cash & bank → Accounts, and has a Skip.
+- **Undo after a delete.** Deleting a purchase bill, an expense, a cash book
+  entry, or a move or opening balance in Cash & bank shows a message with
+  **Undo** for about ten seconds. It brings the record back exactly as it was;
+  a purchase bill comes back with its payments, and its quantities go back
+  into stock.
+- **Tick boxes on Purchases and Expenses.** Tick rows (or all the rows shown)
+  and a bar offers **Mark paid** (asks once how they were paid, the last way
+  first), **Print / PDF, Excel and CSV** of the ticked rows, and **Delete**
+  (with Undo). Closed books are respected as for one row.
+- **Save a supplier from the bill.** A supplier name on a purchase bill that is
+  not saved yet shows **Save … as a supplier**: one click saves it with the
+  GSTIN and address typed.
+- **Expenses:** the Vendor box lists past vendors, and picking one fills its
+  category, GST % and GSTIN; a full GSTIN sets Inter-state by itself.
+  **Duplicate** (in the row's ⋯ menu) opens a copy dated today, for this
+  month's rent or salary. Payment Mode starts on the way you paid last time.
+- **Recurring invoices: Generate all due** makes every due invoice in one go,
+  then lists them with Print and WhatsApp for each.
+- **GST Returns: See all.** The red and amber boxes have **See all (N)**: a
+  window with every problem, the invoice it is on and **Open** to fix it, and
+  **Fix HSN in Products** (opens Products in Bulk edit) for missing HSN codes.
+
+- **Settle oldest first.** One payment for several invoices: on a payment
+  receipt, type the client, leave Against Invoice empty and tick **Settle
+  oldest first**. The money pays their opening balance first, then their
+  unpaid invoices from the oldest; each invoice gets its share as a payment
+  with the same receipt number, and anything more stays as their credit.
+  Editing or deleting the receipt changes all its invoices together.
+- **The payment receipt opens where you are.** **Record payment** on a
+  client's card, **Record payment** in quick search (Ctrl + K) and the new
+  **Receive payment** button on the Dashboard open the receipt window over
+  the screen you are on, instead of switching to Receipts.
+- **Quick search (Ctrl + K) quick adds:** **New client** opens the client
+  form over the current screen; **New expense** opens Expenses with the form
+  open; **Cash in / out** opens the Cash book at its new entry form.
+- **Remind All by client.** A client with several overdue invoices gets one
+  WhatsApp message listing them all, a client at a time with **Next**.
+  Tick invoices on the Dashboard and **Send reminders** does the same for
+  just those.
+- **Payments remember how you were paid.** Record Payment, Receipts and
+  Record payment to supplier start on the mode of your last payment (UPI,
+  Cash...). Record Payment also starts filled with the balance due, with a
+  **Full** button, and Mark paid for ticked invoices asks how they were paid
+  in the same question.
+- **What the client owes, on New Invoice.** Pick a client who owes you and a
+  small chip under their name says so: **Owes ₹12,400 · 3 unpaid** (the same
+  figure as Outstanding on Clients, opening balance included). Click it for
+  their unpaid invoices (number, date, due date, balance) and their payment
+  history.
+- **Hints under an invoice line.** A product you sold to this client before
+  shows **Last billed to them at ₹Y on 12 Nov · Use** (Use puts that rate on
+  the line). **Stock N** stays under Qty once a product is picked, in red when
+  the line takes more than is in stock (box lines and kits counted right;
+  never blocks saving). A blank HSN box offers up to three codes that match
+  the item's name, to click; nothing is filled in by itself.
+- **Save it to Products asks first.** From an invoice line it now opens a small
+  window with the name, HSN, price, GST % and unit filled in, and asks for the
+  stock in hand and the purchase price (both optional).
+- **Credit days per client.** Client form → **Credit days**, next to Credit
+  limit. Picking that client on New Invoice sets the due date that many days
+  after the invoice date, unless you set the due date yourself.
+- **Undo a removed line.** Removing an invoice line (the bin, or the new
+  **Ctrl + Delete** in that line) shows **Line removed · Undo**; Undo puts it
+  back where it was.
+- **New invoice from the saved message.** After Save or Ctrl + S, the
+  **Invoice saved** message has a **New invoice** button.
+
+- **MRP on every purchase bill line (#255).** Each line has an optional
+  **MRP** box (not only with Batch and expiry; with a batch no. it is that
+  batch's MRP). Picking a product fills in its MRP. When the MRP you type
+  differs from the product's, saving changes the product's MRP in Products,
+  and the message says for which products.
+- **Purchase CSV: MRP and discounts (#255).** The purchase import reads
+  optional **MRP**, **Discount Percent** and **Discount Amount** columns
+  (also Disc %, Discount %, Discount, Disc Amt...). The discount comes off the
+  line before GST, as on the purchase bill; the product's purchase price is
+  the price after it. The template and Export all as CSV have the new columns.
+
+- **Signature on invoices** (Settings → Print & PDF → Signature): pick what
+  new invoices print at the bottom right: **Signatory block** (as before),
+  **No signatory block**, or **Computer-generated note instead**. Saved at
+  once. It and "Use these for new invoices" save the same choice, so the one
+  saved last wins; one invoice can still differ in Customise invoice, and
+  saved invoices keep what they printed.
+
+- **Move invoice lines.** On New Invoice each line has a grip (⋮⋮) left of
+  the Item box: drag it to move the line up or down, or focus it and press
+  Alt+Up / Alt+Down. The line keeps its batch, discount, description and
+  hints, and the saved invoice, PDF and print follow the new order.
+
+- **+ Add another business in the business list.** Click the business name
+  at the top of the menu: **+ Add another business** opens Settings on an
+  empty Business details form for the new one (the business you were on is
+  kept in Your businesses first). Manage businesses is still there.
+- **New on this screen.** After an update, the first time you open a screen
+  that changed, a small window lists what is new there in a few lines, with
+  **Got it** and **See all changes** (the What's new slides). Once per screen
+  for each update; never on your first day, over another window or on the
+  screen where the slides showed. Turn it off in Settings → Appearance →
+  **Show what's new on each screen after an update**.
+
+### Changed
+- **Authorized Signatory in the usual Indian place.** On printed and PDF
+  invoices the signature block now sits at the bottom right of the footer,
+  level with the bottom of the bank details and terms beside it: **For
+  <your business>** at the top, then the signature and stamp (or a space to
+  sign by hand), a line, and **Authorized Signatory** under it. It used to
+  float mid-right with the caption above the business name and a big gap.
+  Same order in every design, Boxed grid and Tally style included. Saved
+  invoices print this way too; nothing in them changes.
+- **Client form: Advanced options.** SEZ / deemed export, credit limit and
+  credit days, price level, opening balance, PAN and print preferences are
+  now under **Advanced options** at the bottom of the client form. It is
+  closed for a new client, opens by itself when you edit a client who has
+  any of them filled in, and shows how many are set (e.g. "Advanced options
+  · 2 set").
+- **The purchase bill is a full page (#255).** Adding or editing a purchase
+  bill (or a purchase order) opens on its own page, like New Invoice, instead
+  of a small window: Supplier and bill, Items, and TDS and round-off, with
+  room to read every box. Back sits next to the title; Cancel and Save are in
+  a bar along the bottom of the screen. Ctrl + S saves, and Back, Cancel, Esc
+  or another menu item asks first when you changed something. Every way in
+  still opens it: Add Purchase Bill, the pencil, Ctrl + Alt + N, Quick
+  search, GSTR-2B's Add as purchase bill, Import from image, and a purchase
+  order's Convert to purchase bill.
+- **Clear amounts on a purchase bill (#255).** Each item line shows its
+  **Amount** (quantity x rate less its discount, before GST). The bar at the
+  bottom shows Taxable, CGST and SGST (or IGST), Cess, Round-off and a large
+  **Total payable**, with **Balance due** when the bill is part paid. The
+  GST rate column is now called **GST %**.
+- **Ctrl + Shift + D** copies the invoice line the cursor is in, just below
+  it (it always copied the last line).
+- **The bell's GST filing dates** no longer list Form 26Q and the advance
+  tax dates; they are reminders of their own now, shown only when that
+  quarter had TDS, or with the Income tax screen on.
+- **New Invoice on the Dashboard** now sits at the right end of the
+  Invoices / Cancelled / Trash row, above the list, instead of in the top bar.
+- **Menu.** **Expenses** moved from Stock & buying to
+  **Money & reports**, just above Cash & bank. A menu you arranged yourself
+  keeps your order: if you had not changed Stock & buying, Expenses moves
+  for you; if you had, it stays where you put it.
+- **The support card now shows weekly and after big moments.** The Dashboard's
+  support card comes up once a week instead of every day; **Not now** hides it
+  for the day and **Hide for 30 days** for a month. Right after your first
+  GSTR-1 file, your 100th invoice, a backup restored or the books closed, a
+  one-time thank-you shows instead (each only once), with **Share on
+  WhatsApp**. On Support & About, **Star it on GitHub** now stands out on a
+  soft yellow background.
+- **The "star on GitHub" line is now a weekly window.** Once a week, the first
+  time the app opens in the morning, a small window asks for a star on GitHub
+  or support by UPI, with **Share on WhatsApp**, **Already did ✓** (stops the
+  star part; a support note then comes monthly) and **Later**. Never on your
+  first day, over another window, or on a paired phone, and on that day the
+  Dashboard's support card waits. The What's new slides for this update start
+  with a thank-you to the supporters who made bank & cash accounts and the
+  balance sheet possible.
+- **GST rate lists:** 1.5% is in the list now. 12% and 28% move to the end,
+  marked "(old)" (rest the mouse on them to see the date they went). On
+  invoices, New invoice starts with, and purchase bills.
+- **GSTR-3B tab:** a short note says the portal fills Table 3 from your
+  GSTR-1 and locks it (since July 2025; Table 3.2 since November 2025), so the
+  app's figures for those tables are for checking against the portal. The
+  JSON is as before.
+- **Settings says "business" now.** The Company tab is called Business,
+  Company Details is Business details, and Business Profiles is Your
+  businesses. The buttons say what they do: Save business details, Save as
+  another business and Add another business. The business list at the top of
+  the menu says Manage businesses and Open a hidden business.
+- **PAN sits next to GSTIN** in Business details (it was under the bank
+  accounts). Typing a full GSTIN still fills it in.
+- **Region moved next to Country** in Business details, as a list. It still
+  saves as soon as you pick it.
+- **Each Settings card says how it saves**, in a small line under its title:
+  "Saves as you change it", "Click Save all changes at the bottom", or the
+  name of its own Save button.
+- **One Backups card** on Data & Backups instead of three, in three rows:
+  daily automatic backups (Backup now, restore a day), Backup file (ZIP), and
+  Choose what to export or import. Every button and safety step is as before.
+  Deleted invoices are in the Trash tab of the invoice list; the card has a
+  button that opens it.
+- **The prefix per document type moved into Invoice Number Format** (from
+  Print & PDF), and it says plainly that it is used instead of your business
+  prefix, with an example such as "RTL/2026-27/0001 instead of
+  ACME/2026-27/0001". Your own tax rates and Round off moved from Print & PDF
+  to the Invoices tab too.
+- The invoice's **Customise invoice** button and the Settings texts now spell
+  "Customise" the way the rest of the app does.
+- **A cleaner top bar.** Every screen now shows only Search, Lock (when you
+  have a PIN), the screen's main button such as New Invoice, the bell and a
+  gear. The gear menu holds the screen's other buttons, the user guide,
+  keyboard shortcuts, phone pairing, Offline mode, Dark mode, All settings and
+  the Accessibility switches. Lock is on every screen now, not only the
+  Dashboard.
+- **Every button now has a tooltip that says what it does.** Rest the mouse on
+  any button, or reach it with the Tab key, to see it. The tooltips have a new
+  look that matches light and dark mode.
+- **Pair a phone or tablet window:** no more empty space under the QR code.
+  The code's time limit, Show a new QR code and the address now sit under the
+  code. The security code and pairing code are in their own boxes, and the
+  safety note runs across the bottom.
+- **One "Invoice design" card in Settings → Print & PDF.** Print style, the
+  ready-made designs, your saved setups, the layout and your own colours and
+  fonts used to be five separate boxes. They are now one card: pick a design
+  from one list (your saved setups are in it too), and open "Colours and fonts"
+  only if you want to change them. If new invoices use a design you saved from
+  the invoice screen, the card now says so, with a Stop using it button. Every
+  setting you made before is kept, and your invoices look exactly as before.
+- **The signature lives in one place: Settings → Company → Branding.** The
+  second signature upload in Print & PDF is gone; the card there now has an
+  Open Branding button. If you saved a signature there before, it is kept and
+  still prints as before, and you can move it to Branding or remove it.
+
+- **The system-generated note no longer prints next to a signatory block.**
+  With "Note: system-generated invoice, no signature or stamp required" ticked,
+  the For <business> / signature / Authorized Signatory block is left off in
+  every design. Boxed grid and Tally style put the sentence in the signature
+  box instead, so the page keeps its size. Customise greys out Signature block
+  and its caption while the note is on; untick the note and they come back.
+
+### Fixed
+- **"Update available" with no release notes before an update was out.** When
+  GitHub could not be asked about releases (it allows a limited number of
+  checks an hour per internet connection), the app offered the version being
+  prepared, which could not be installed yet. Now it offers only a version
+  that is released, and otherwise just says it could not check.
+- **The app could stay on a blank screen at start-up** for some users,
+  mostly on the first start of the day: the daily backup kept the app busy
+  until it finished. It now runs in the background, and the window says
+  "Opening your books…" if the app needs a moment.
+- **The Terms preset and template lists forgot your choice.** After picking a
+  business type in **Insert preset**, the list jumped back to "Pick a
+  business type"; **Load saved template** went back to "Custom" or showed an
+  old choice. Both lists now keep showing what you picked, side by side, add
+  **(edited)** to the one used last once you change the text, and the choice is saved with the invoice so it
+  shows again when you open it.
+- **Client form: Opening balance sat lower than As on and It is.** Its label
+  wrapped to two lines and pushed the box down. The three boxes now line up,
+  on a phone too.
+- **Deleting a receipt left its invoice Paid.** It now asks "Also remove
+  this payment from INV-...?" (yes to start), so the invoice goes back to
+  Unpaid or Partly paid, and the message has an **Undo** button that brings
+  the receipt and its payment back.
+- **Enter in the Item box now picks the product.** The first suggestion is
+  highlighted as soon as the list shows, so Enter picks it (it did nothing
+  until an arrow key was pressed). Esc closes the list to keep your own name.
+- **The Purchase Bill window was too narrow (#242).** Name and HSN were cut
+  off and the Discount box was almost nothing. The window is now wider on a
+  computer, and on a small screen each item line goes onto two rows, with
+  its labels, instead of squeezing the boxes.
+- **E-way bill file:** every bill now carries its transaction type (Regular,
+  Bill To - Ship To, Bill From - Dispatch From, or both) and the states the
+  goods really move from and to, as the e-way bill portal expects.
+- **Credit note with a batch:** a damaged or lost return no longer adds to
+  the batch it came from.
+- **Delivery challan to invoice with batches:** "Invoice the rest" on a sales
+  order now keeps each challan line's batch and expiry, so the stock stays in
+  that batch instead of moving to Unbatched.
+- **GSTR-1 file: no invoice is refused for its value any more.** The portal
+  refuses an invoice or note whose taxable value plus GST is more than its
+  value. That happened when the total was rounded down (B2C Large, exports,
+  credit notes), on reverse-charge credit notes (their value left the tax
+  out), and with an odd paisa of tax split into CGST and SGST. The file now
+  sends the value before round-off, with the reverse-charge tax, and covers
+  that paisa.
+- **GSTR-1 file warns about a discount taken after GST.** Such an invoice is
+  worth less than its taxable value plus GST, so the portal refuses it. The
+  message names it: set its discount to Before GST and save.
+- **HSN codes in GSTR-1 Table 12:** spaces and dots in a code are taken out
+  (4802 90 is sent as 480290), the file warns about a code that is not 4, 6 or
+  8 digits (the portal refuses it), and a row that adds up to nothing (sold
+  and fully returned in the month) is left out.
+- **E-invoice file: a deemed export goes in as DEXP**, as the e-invoice portal
+  wants. It was sent as an ordinary B2B sale.
+- **CGST + SGST now add up to the GST in the total, to the paisa.** With an odd
+  paisa of tax, each half was rounded up, so the printed CGST and SGST came to
+  a paisa more than the total held (₹5.01 + ₹5.01 for ₹10.01 of tax). New
+  invoices print CGST ₹5.01 and SGST ₹5.00. Invoices saved before keep their
+  figures, also when opened and saved again. GSTR-1, GSTR-3B and the
+  e-invoice file give the same split.
+- **The CGST and SGST columns of the item table and the HSN/SAC summary now add
+  up to the totals, to the paisa.** On new invoices each row's CGST + SGST (or
+  UTGST) is that row's tax, and a row with an odd paisa gives it to CGST and
+  SGST in turn, in every A4/PDF design (Tally and Boxed too). Invoices saved
+  before print exactly as they did.
+- **Small invoice on A4 with Overall size below 100% (#259).** With Print
+  settings -> Colours and fonts -> Overall size at 80% or 90%, the PDF put the whole invoice smaller in
+  the middle of the page, with a wide blank strip down each side (Tally style
+  took about three quarters of the A4 width). The invoice now always fills the
+  width of the paper (A4, A5, Letter), in every design; the smaller size still
+  fits more on a page. For the largest text, set Overall size to 100%.
+- **Tally style now prints your logo (#264)** when Logo is ticked in
+  Customize: small, at the left of your business details, so the page is no
+  taller.
+
+---
+
+## [1.10.87] - 2026-11-28
+
+### How to update
+
+**Current version:** 1.10.86  →  **New version:** 1.10.87
+
+#### If the in-app Update button works for you (1.10.73 and later)
+1. Open the app and click **Update to v1.10.87** in the menu, or
+   **Settings → App & updates → Update Now**.
+2. A progress screen shows while it updates. When it says it is done, reload
+   the page.
+
+#### Installed with the Windows Setup
+Click **Update Now** in the app (or right-click the icon near the clock →
+**Check for updates**). Nothing to download by hand. If the update stops with
+"Could not find file 'FreeGSTBill Backups'" (#225), download
+`Free-GST-Billing-Windows-Setup.exe` from the Releases page and run it once.
+
+#### On 1.10.72 or older
+Use the launcher: **More options → Update to the latest version**, then
+**Open App**.
+
+#### If that does not work (or you are unsure)
+1. Download `Free-GST-Billing.zip` from the
+   [Releases page](https://github.com/IamRamgarhia/Free-GST-Billing-Software/releases/latest).
+2. Close the app (**Settings → App & updates → Stop Server**, or the launcher's
+   **More options → Stop the app**).
+3. **Right-click the ZIP → Extract All.** Do not open anything while still inside the ZIP.
+4. Extract over your existing Free GST Billing folder, replacing files when asked.
+5. Double-click **Free GST Billing - WINDOWS**.
+
+#### Mac
+Use the **Update** button in the app. **Never drag the new folder over the
+old one on a Mac**: Finder's Replace swaps the whole folder, including
+`_system/data` with your invoices. Step by step:
+[Updating on a Mac](https://dicecodes.com/free-gst-software-documentation/update.html#mac).
+
+#### Linux / NAS
+Run `update-unix.sh` from the `_system` folder, or extract the new ZIP over
+the old folder. Restart the app afterwards. The `.deb` and the AppImage:
+download the new file and install or use it instead of the old one.
+**Docker:** put `1.10.87` in the `image:` line of your `docker-compose.yml`,
+then `docker compose pull` and `docker compose up -d`.
+
+Your invoices, clients, products and settings are never touched by an update;
+a backup is made first.
+
+The next update is planned for **Saturday 5 December 2026**.
+
+### Added
+- **GSTR-1 in one Excel file** (thanks @bhaveshncompany, #227): GST Returns →
+  GSTR-1 → **All tables in one Excel** saves `GSTR1_<GSTIN>_<MMYYYY>.xlsx`
+  with a sheet for each table that has rows (B2B, B2CL, B2CS, HSN, CDNR, CDNUR,
+  EXP, DOCS), the same rows as the CSV buttons, after a Summary sheet with the
+  GSTIN, the period and the rows and totals of each table. No more five
+  separate files for your CA.
+- **The WhatsApp message gives the total due** (thanks @ahmadajaz, #226): when
+  the client still owes on other invoices (or an opening balance), the message
+  adds "Total due from you: ₹X (this invoice ₹A + earlier ₹B)". The payment
+  reminder on the Invoices list says the same. Only unpaid invoices with this
+  business in the same currency count; cancelled ones do not.
+- **Print the time on the invoice** (#230, thanks @kgautham1995): Customize →
+  Invoice meta → **Date & time it was made** adds a line such as "Date & time:
+  28 Nov 2026, 3:12 pm" under the date, in all five styles and on thermal
+  receipts. It is the time the invoice was first saved and never changes after
+  that. Off unless you turn it on; invoices saved before this update have no
+  saved time and print none.
+- **Use these for new invoices** (#237, thanks @CamClinic): a button at the
+  bottom of the Customize panel saves this invoice's columns, print choices,
+  paper size and design as the start of every new invoice, also while editing
+  a saved invoice. It leaves GST, round-off, TDS, TCS, currency and the bank
+  account alone. A choice changed just before leaving New Invoice is no longer
+  lost.
+- **A default discount on a product** (#219, thanks @AmanKrSarkar): the product
+  form has **Default discount** (a % or an amount). Picking the product on an
+  invoice line fills in that discount, unless the line already has one; you can
+  still change it. Bulk edit and the Products CSV carry it as **Default
+  Discount** ("10%" or "50").
+- **Your own purchase number** (#194): every new purchase bill gets a number
+  of yours, **PUR/26-27/0001**, counting again from 0001 each April, as soon as
+  the form opens. You can type your own (carry on from your old books: type
+  PUR/26-27/0150 and the next one is 0151). The number box the supplier's bill
+  goes in is now called **Supplier bill no.**; GST returns and exports still use
+  that one. The purchase number shows in the list (under the supplier's
+  number), on the bill view and on its PDF, and search finds it. Bills saved
+  before have none and work as before.
+- **A warning when a supplier bill is entered twice** (#194): saving a bill
+  with the same supplier (GSTIN, else name) and the same supplier bill no. as
+  another bill asks first, with the date and purchase number it was entered
+  as.
+- **Suppliers tab in Purchases** (#194): save the suppliers you buy from (name,
+  GSTIN, address, phone, email, state; the state fills in from the GSTIN). On a
+  purchase bill they are listed first in the Supplier box, and picking one fills
+  in the GSTIN, address and inter-state tick. Each business has its own; they
+  are in backups with your purchases. Deleting a supplier changes no saved bill.
+
+### Changed
+- **A clearer Profit & Loss statement** (Reports): the lines are grouped into
+  Income, Cost of sales and Expenses with shaded subtotals and margins, the
+  result is a green (profit) or red (loss) band, and how it is worked out, with
+  any warning, sits in a box beside it instead of small print inside the table.
+  A line that comes to nothing shows ₹0.00, not a red or green -₹0.00.
+- **The app asks you to update when a new version is out**: the first time you
+  open it after a release, the Update window opens by itself with what is new,
+  **Update Now**, **Remind me later** (asks again next time you open the app)
+  and **Skip this version** (no more asking until the next one). It never opens
+  over New Invoice, so it does not interrupt an invoice you are typing.
+- **The menu button collapses the menu to icons and leaves it so**: it no
+  longer pops open over the page when the mouse passes over it. Click the same
+  button (or press **Ctrl+B**) to open it again; pointing at an icon shows its
+  name, and every item is reachable in the strip.
+- **Free forever** sits in the top bar again, just before Search (on a PC).
+- **The Update window shows the main points only**: a short list of what is new,
+  with **Read the full notes on GitHub**, instead of the whole release page with
+  its ## and ** marks. It also says what the updater really does (downloads the
+  release, backs up, restarts).
+
+### Fixed
+- **Restore Backup no longer stays on "Restoring…"** (Windows): the window to
+  choose the backup ZIP could open behind the app, so nobody saw it. It now
+  opens in front, and the page says what it is waiting for. The ZIP is also
+  checked before your data is touched: a ZIP that holds another ZIP (Google
+  Drive packs a folder download that way) or is not a backup is refused with a
+  clear message and nothing changes; a backup with the files inside one folder
+  restores.
+- **The Payment button shows the invoice's own currency sign**: on a dollar
+  invoice the row's Payment button showed ₹. It now shows $, €, £ or ¥ to
+  match the invoice (a plain note icon for other currencies).
+- **"Authorized Signatory" prints again without a signature image** (#231): in
+  the Classic, Modern and Minimal styles the whole signatory block disappeared
+  unless a signature or stamp image was uploaded. It now prints with a space to
+  sign by hand, as the Boxed and Tally styles always did. The invoice screen's
+  WhatsApp total due also counts the client's opening balance.
+- **Reports tables stay inside their cards**: on Client Analytics and Product
+  Performance a long product or client name made the table run past its card
+  (the Revenue column was cut off) and the page wider than the window. Names now
+  wrap. The Invoices list also lost the grey shadow line beside the Actions column.
+- **A product's default discount no longer sticks to a line** when you pick a
+  different product on it: it changes to that product's discount, or goes. A
+  discount you typed yourself always stays. Date & time also prints on PDFs
+  sent from the Invoices list and in Bulk PDF.
+- **Update and Create Backup no longer fail when Documents is missing or moved**
+  (#225, "Could not find file 'FreeGSTBill Backups'"): the backup goes to
+  Documents, then your own Documents folder, then a backups folder beside the app.
+- **Large amounts stay inside their card** (#235): on Expenses and the other
+  screens with totals cards, an amount like ₹2,33,940.00 scales to fit the card.
+- **Test print in Settings → Print & PDF printed every line on top of the
+  previous one** (#228): the half-size preview was photographed as it is shown;
+  it is now captured at full size, and an A4 layout prints on A4 pages (it was
+  always an 80 mm strip).
+
+---
+
 ## [1.10.86] - 2026-11-21
 
 ### How to update

@@ -56,11 +56,38 @@ export function fitItemTable(root) {
 // PDF font scale above 100% used to enlarge the page picture past the paper
 // (140% cut 20% off each side). Above 100% the invoice is now laid out on a
 // narrower sheet (paper width / scale) and that picture fills the paper
-// width, so the text is larger and nothing leaves the page. At or below 100%
-// it is placed smaller and centred, as before.
+// width, so the text is larger and nothing leaves the page.
+// v1.10.88 (#259) - below 100% the same way: laid out on a wider sheet that
+// fills the paper width. It used to be placed smaller and centred, leaving a
+// blank strip down each side (80%: the invoice took 3/4 of the A4 width).
 export function pdfScalePlan(paperWidthMm, scale) {
   const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
-  return s > 1
-    ? { layoutWidthMm: paperWidthMm / s, placeScale: 1 }
-    : { layoutWidthMm: paperWidthMm, placeScale: s };
+  return { layoutWidthMm: paperWidthMm / s, placeScale: 1 };
+}
+
+// v1.10.89 (#290) - the PDF picture (html2canvas) draws the borders of both
+// neighbouring cells of a ruled table side by side, so every inner line came
+// out twice as thick as the outer ones. In its copy of the page, a cell whose
+// left / top neighbour already draws the line between them leaves its own
+// out; the table is laid out the same. `root` is in that copy, not on screen.
+export function singleTableLines(root) {
+  const view = root?.ownerDocument?.defaultView;
+  if (!view) return;
+  const on = (style, side) => style[`border${side}Style`] !== 'none' && parseFloat(style[`border${side}Width`]) > 0;
+  const near = (a, b) => Math.abs(a - b) <= 1.5;
+  const overlap = (a1, a2, b1, b2) => Math.max(0, Math.min(a2, b2) - Math.max(a1, b1));
+  const extra = [];
+  root.querySelectorAll('table').forEach((table) => {
+    if (view.getComputedStyle(table).borderCollapse !== 'collapse') return;
+    // ponytail: compares every pair of cells; index by edge if tables reach thousands of rows.
+    const cells = [...table.querySelectorAll('th, td')].filter((el) => el.closest('table') === table)
+      .map((el) => ({ el, r: el.getBoundingClientRect(), style: view.getComputedStyle(el) }))
+      .map((c) => ({ ...c, left: on(c.style, 'Left'), right: on(c.style, 'Right'), top: on(c.style, 'Top'), bottom: on(c.style, 'Bottom') }));
+    for (const c of cells) {
+      const drawn = (hits, size) => hits.reduce((sum, n) => sum + n, 0) >= size - 2;
+      if (c.left && drawn(cells.filter((n) => n.right && near(n.r.right, c.r.left)).map((n) => overlap(n.r.top, n.r.bottom, c.r.top, c.r.bottom)), c.r.height)) extra.push([c.el, 'border-left-style']);
+      if (c.top && drawn(cells.filter((n) => n.bottom && near(n.r.bottom, c.r.top)).map((n) => overlap(n.r.left, n.r.right, c.r.left, c.r.right)), c.r.width)) extra.push([c.el, 'border-top-style']);
+    }
+  });
+  extra.forEach(([el, side]) => el.style.setProperty(side, 'none', 'important'));
 }

@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
-import { RefreshCw, Plus, Edit3, Trash2, Play, Pause, X, Save } from 'lucide-react';
-import { getAllRecurring, saveRecurring, deleteRecurring, getAllClients, getProfile, generateRecurringNow } from '../store';
+import { RefreshCw, Plus, Edit3, Trash2, Play, Pause, X, Save, PlayCircle, Printer, MessageCircle } from 'lucide-react';
+import { getAllRecurring, saveRecurring, deleteRecurring, getAllClients, getProfile, generateRecurringNow, getAllBills } from '../store';
+// v1.10.88 - Generate all due, then Print or WhatsApp each one made.
+import { invoiceShareMessage, sendPdfOnWhatsApp } from '../utils/share';
+import { billPdfBlob, billPdfName } from '../utils/billPdf';
 import { formatCurrency, INVOICE_TYPES, belongsToProfile, isUnassignedToBusiness, templateTotals, localToday, toLocalIsoDate, parseLocalDate } from '../utils';
 import UnassignedBanner from './UnassignedBanner';
 import { toast } from './Toast';
@@ -213,6 +216,71 @@ export default function RecurringInvoices() {
     }
   };
 
+  // v1.10.88 - every due template in one go, each the same way as its own
+  // Generate button. Then the invoices made, to print or send: one in the
+  // message, more in a small window.
+  const [made, setMade] = useState(null); // null, or [{ invoiceNumber, clientName }]
+  const [generating, setGenerating] = useState(false);
+  const generateAllDue = async () => {
+    const due = getDueTemplates();
+    if (!due.length || generating) return;
+    setGenerating(true);
+    const ok = [];
+    let failed = 0, firstError = '';
+    for (const tpl of due) {
+      try {
+        const { invoiceNumber } = await generateRecurringNow(tpl.id);
+        ok.push({ invoiceNumber, clientName: tpl.clientName });
+      } catch (err) {
+        failed += 1;
+        firstError = firstError || err?.message || '';
+      }
+    }
+    setGenerating(false);
+    load();
+    if (failed) toast(`${failed} could not be made${firstError ? `: ${firstError}` : ''}`, 'error', 10000);
+    if (ok.length === 1) {
+      const [one] = ok;
+      toast(`Invoice ${one.invoiceNumber} generated for ${one.clientName}`, 'success', 8000, [
+        { label: 'Print', onClick: () => printMade(one) },
+        { label: 'WhatsApp', onClick: () => whatsAppMade(one) },
+      ]);
+    } else if (ok.length > 1) {
+      setMade(ok);
+    }
+  };
+  // The invoice as saved (its id is its number).
+  const madeBill = async (m) => {
+    const bill = (await getAllBills()).find(b => b.id === m.invoiceNumber || b.invoiceNumber === m.invoiceNumber);
+    if (!bill) throw new Error(`Invoice ${m.invoiceNumber} was not found`);
+    return bill;
+  };
+  // The PDF opens in a new tab to print (opened at the click: a tab opened
+  // after the PDF is made is blocked as a pop-up), so this list stays open.
+  const printMade = async (m) => {
+    const w = window.open('', '_blank');
+    if (!w) { toast('Allow pop-ups for this page to print the invoice', 'error'); return; }
+    w.document.write('<p style="font:14px sans-serif">Making the PDF…</p>');
+    try {
+      const url = URL.createObjectURL(await billPdfBlob(await madeBill(m)));
+      w.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) {
+      w.close();
+      toast(err?.message || 'Could not make the PDF', 'error');
+    }
+  };
+  const whatsAppMade = (m) => {
+    const saved = clients.find(c => String(c.name || '').trim().toLowerCase() === String(m.clientName || '').trim().toLowerCase());
+    sendPdfOnWhatsApp({
+      phone: saved?.phone || '', toast,
+      prepare: async () => {
+        const bill = await madeBill(m);
+        return { blob: await billPdfBlob(bill), fileName: billPdfName(bill), message: invoiceShareMessage(bill, ownerProfile) };
+      },
+    });
+  };
+
   const getDueTemplates = () => {
     const today = localToday();
     return templates.filter(t => t.active !== false && t.nextDate && t.nextDate <= today);
@@ -226,7 +294,7 @@ export default function RecurringInvoices() {
         title="Recurring Invoices"
         help={{ title: 'Recurring invoices — how to use', doc: 'recurring' }}
         subtitle="Auto-generate invoices for retainer clients"
-        primary={<button className="btn btn-primary" onClick={openAdd}><Plus size={18} /> New Template</button>}
+        primary={<button title="Make a new recurring invoice template" className="btn btn-primary" onClick={openAdd}><Plus size={18} /> New Template</button>}
       />
 
       {/* Due Now Alert */}
@@ -241,8 +309,14 @@ export default function RecurringInvoices() {
         <div className="glass-panel p-4 mb-6" style={{ borderLeft: '4px solid #f59e0b', background: 'var(--warn-bg)', color: 'var(--warn-text)' }}>
           <h4 style={{ marginBottom: '0.5rem', color: 'var(--warn-text)' }}>{dueTemplates.length} invoice{dueTemplates.length > 1 ? 's' : ''} due for generation<HelpButton title="Invoices due for generation" doc="recurring#due-banner" size={16} /></h4>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {dueTemplates.length > 1 && (
+              <button type="button" className="btn btn-primary" style={{ fontSize: '0.8rem', padding: '0.4rem 0.75rem' }} disabled={generating}
+                onClick={generateAllDue} title="Make every due invoice now, one after the other">
+                <PlayCircle size={14} /> {generating ? 'Generating…' : `Generate all due (${dueTemplates.length})`}
+              </button>
+            )}
             {dueTemplates.map(tpl => (
-              <button key={tpl.id} className="btn btn-primary" style={{ fontSize: '0.8rem', padding: '0.4rem 0.75rem' }}
+              <button title={`Make the due invoice for ${tpl.clientName} now`} key={tpl.id} className="btn btn-primary" style={{ fontSize: '0.8rem', padding: '0.4rem 0.75rem' }}
                 onClick={() => generateNow(tpl)}>
                 <Play size={14} /> {tpl.clientName} — {FREQUENCIES.find(f => f.value === tpl.frequency)?.label}
               </button>
@@ -250,6 +324,8 @@ export default function RecurringInvoices() {
           </div>
         </div>
       )}
+
+      {made && <MadeList made={made} onClose={() => setMade(null)} onPrint={printMade} onWhatsApp={whatsAppMade} />}
 
       {/* Add/Edit Modal */}
       {showForm && (
@@ -266,7 +342,7 @@ export default function RecurringInvoices() {
                 <label className="form-label">Quick Select Client<HelpButton title="Quick Select Client" doc="recurring#quick-select-client" size={14} /></label>
                 <div className="client-picker">
                   {clients.map(cli => (
-                    <button key={cli.id} className="client-picker-item" onClick={() => selectClient(cli)}>
+                    <button title={`Use ${cli.name} for this template`} key={cli.id} className="client-picker-item" onClick={() => selectClient(cli)}>
                       <strong>{cli.name}</strong>
                       <span>{cli.state}{cli.gstin ? ` | ${cli.gstin}` : ''}</span>
                     </button>
@@ -356,13 +432,13 @@ export default function RecurringInvoices() {
                 </div>
               </div>
             ))}
-            <button className="btn btn-secondary" onClick={addItem} style={{ fontSize: '0.8rem', marginBottom: '1rem' }}>
+            <button title="Add another item line to this template" className="btn btn-secondary" onClick={addItem} style={{ fontSize: '0.8rem', marginBottom: '1rem' }}>
               <Plus size={14} /> Add Item
             </button>
 
             <div className="flex gap-2 justify-end mt-4">
-              <button className="btn btn-secondary" onClick={closeForm}>Cancel</button>
-              <button className="btn btn-primary" onClick={handleSave}><Save size={16} /> {editingId ? 'Update' : 'Save'}</button>
+              <button title="Close without saving the template" className="btn btn-secondary" onClick={closeForm}>Cancel</button>
+              <button title={editingId ? 'Save the changes to this template' : 'Save this recurring template'} className="btn btn-primary" onClick={handleSave}><Save size={16} /> {editingId ? 'Update' : 'Save'}</button>
             </div>
           </div>
         </div>
@@ -375,7 +451,7 @@ export default function RecurringInvoices() {
           <div className="empty-state">
             <RefreshCw size={48} />
             <p>No recurring invoices set up yet.</p>
-            <button className="btn btn-primary" onClick={openAdd}><Plus size={18} /> Create Template</button>
+            <button title="Make your first recurring invoice template" className="btn btn-primary" onClick={openAdd}><Plus size={18} /> Create Template</button>
           </div>
         ) : (
           <div className="table-scroll">
@@ -430,6 +506,38 @@ export default function RecurringInvoices() {
             </table>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+// v1.10.88 - the invoices "Generate all due" made, each with Print and
+// WhatsApp. Esc or a click outside closes it (App's Esc clicks the overlay).
+function MadeList({ made, onClose, onPrint, onWhatsApp }) {
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby="recurring-made-title"
+        onClick={e => e.stopPropagation()} style={{ maxWidth: '520px' }}>
+        <h3 className="section-title" id="recurring-made-title">{made.length} invoices generated</h3>
+        <table className="data-table">
+          <tbody>
+            {made.map(m => (
+              <tr key={m.invoiceNumber}>
+                <td><span className="invoice-badge">{m.invoiceNumber}</span></td>
+                <td className="font-medium">{m.clientName}</td>
+                <td>
+                  <div className="table-actions">
+                    <button type="button" className="icon-btn icon-btn-blue" onClick={() => onPrint(m)} title={`Print ${m.invoiceNumber} (opens its PDF in a new tab)`} aria-label={`Print ${m.invoiceNumber}`}><Printer size={15} /></button>
+                    <button type="button" className="icon-btn icon-btn-green" onClick={() => onWhatsApp(m)} title={`Send ${m.invoiceNumber} on WhatsApp`} aria-label={`Send ${m.invoiceNumber} on WhatsApp`}><MessageCircle size={15} /></button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="flex gap-2 justify-end mt-4">
+          <button type="button" className="btn btn-secondary" onClick={onClose} title="Close this list">Close</button>
+        </div>
       </div>
     </div>
   );
