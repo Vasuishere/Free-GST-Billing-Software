@@ -133,11 +133,11 @@ export default function VendorModal({ show, onClose, onSave, vendor, isEditing, 
       next.email = 'Enter a valid email address.';
     }
     const acc = form.bankDetails.accountNumber.trim();
-    if (acc && !acc.includes('•') && !/^[A-Za-z0-9\-\s]{6,34}$/.test(acc)) {
+    if (acc && !acc.includes('•') && !/^[A-Za-z0-9\s-]{6,34}$/.test(acc)) {
       next.accountNumber = 'Account number / IBAN should be 6–34 alphanumeric characters.';
     }
     const route = form.bankDetails.routingCode.trim();
-    if (route && !route.includes('•') && !/^[A-Za-z0-9\-]{4,34}$/.test(route)) {
+    if (route && !route.includes('•') && !/^[A-Za-z0-9-]{4,34}$/.test(route)) {
       next.routingCode = 'IFSC / Routing / SWIFT / IBAN code must be 4–34 alphanumeric characters.';
     }
     setErrors(next);

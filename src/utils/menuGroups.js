@@ -21,7 +21,7 @@ import { MENU_ITEMS } from '../utils.js';
 
 export const MENU_GROUPS = [
   { id: 'sales', label: 'Sales', items: ['dashboard', 'new', 'clients', 'receipts', 'recurring'] },
-  { id: 'stock', label: 'Stock & buying', items: ['inventory', 'purchases', 'expenses'] },
+  { id: 'stock', label: 'Stock & buying', items: ['inventory', 'purchases', 'inquiries', 'expenses'] },
   { id: 'money', label: 'Money & reports', items: ['cashbook', 'reports', 'filing', 'incometax'] },
 ];
 

@@ -67,7 +67,7 @@ const CORE_TABLES = new Set([
 
 const DOC_COLLECTIONS = new Set([
   'templates', 'recurring', 'profiles', 'productions',
-  'cash-book', 'debit-notes', 'bank-statements', 'stock-adjustments',
+  'cash-book', 'debit-notes', 'bank-statements', 'stock-adjustments', 'inquiries',
 ]);
 
 function tableNameFor(col) {

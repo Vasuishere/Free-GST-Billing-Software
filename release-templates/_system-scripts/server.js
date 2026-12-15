@@ -16,8 +16,9 @@ import { fileURLToPath } from 'url';
 // v1.10.83 - same redaction as the browser's Problem log, for errors.log lines.
 import { redact } from './src/utils/errorReport.js';
 import { validateCashEntry, cleanCashEntry } from './src/utils/cashBook.js';
-import { validatePurchasePayments } from './src/utils/purchasePayments.js';
-import { templateTotals, templateItems, clientYearToDate, nextCounterValue, startFor, numberSeriesFor, counterKeyFor, formatDocNumber, businessKeyOf, getFinancialYearLabel, INVOICE_TYPES, withNewActSections } from './src/utils.js';
+import { validateTransfer, cleanTransfer } from './src/utils/transfers.js';
+import { validatePurchasePayments, validateSupplierOpening } from './src/utils/purchasePayments.js';
+import { templateTotals, templateItems, GST_SPLIT_EXACT, clientYearToDate, nextCounterValue, startFor, numberSeriesFor, counterKeyFor, formatDocNumber, businessKeyOf, getFinancialYearLabel, INVOICE_TYPES, withNewActSections } from './src/utils.js';
 import { resolveAppHome } from './src/utils/appHome.js';
 import { makeDir, makeDirAsync } from './src/utils/makeDir.js';
 import { lockProblem, bookedOn, isLockDate } from './src/utils/periodLock.js';
@@ -189,7 +190,7 @@ app.use((req, res, next) => {
 });
 
 // Ensure data directory and sub-directories exist
-const DIRS = ['bills', 'clients', 'templates', 'products', 'expenses', 'recurring', 'receipts', 'profiles', 'purchases', 'productions', 'purchase-orders', 'cash-book', 'debit-notes', 'bank-statements', 'stock-adjustments'];
+const DIRS = ['bills', 'clients', 'templates', 'products', 'expenses', 'recurring', 'receipts', 'profiles', 'purchases', 'productions', 'purchase-orders', 'cash-book', 'debit-notes', 'bank-statements', 'stock-adjustments', 'suppliers', 'transfers'];
 // v1.10.83 - a data folder the app may not write to (inside Program Files, a
 // read-only drive, antivirus "controlled folder access") or a full disk used
 // to crash here with a raw stack trace the launcher never showed. Say it in
@@ -385,7 +386,7 @@ try {
 // number, its date and total before and after.
 const PERIOD_LOCK_KEY = 'periodLock';
 const HISTORY_DIR = path.join(DATA_DIR, 'edit-history');
-const DATED_ROUTE = /^\/api\/(bills|expenses|receipts|purchases|debit-notes|cash-book|stock-adjustments)(?:\/([^/]+))?$/i;
+const DATED_ROUTE = /^\/api\/(bills|expenses|receipts|purchases|debit-notes|cash-book|stock-adjustments|transfers)(?:\/([^/]+))?$/i;
 const TRASH_RESTORE_ROUTE = /^\/api\/trash\/([^/]+)\/restore$/i;
 // The path as Express matches it: any case, %-decoded, no doubled or trailing slash.
 const routePath = (req) => {
@@ -517,7 +518,15 @@ app.post('/api/bills', (req, res) => {
       invoiceNumber: bill.id,
     });
   }
-  writeJSON(filePath, bill);
+  // v1.10.87 (#230) - createdAt (when the bill was first saved, printed by
+  // Customize -> Date & time) never changes once saved, whoever saves the bill
+  // again. A new bill without one gets now; a bill saved before v1.10.87 keeps
+  // having none (its time is not known).
+  const existed = fs.existsSync(filePath);
+  const before = existed ? readJSON(filePath, null) : null;
+  const sent = typeof bill.createdAt === 'string' && !isNaN(Date.parse(bill.createdAt)) ? bill.createdAt : undefined;
+  const createdAt = before?.createdAt || (existed ? sent : sent || new Date().toISOString());
+  writeJSON(filePath, { ...bill, createdAt });
   res.json({ success: true });
 });
 
@@ -952,6 +961,39 @@ app.delete('/api/debit-notes/:id', (req, res) => {
   res.json({ success: true });
 });
 
+// v1.10.87 (#194) - saved suppliers (Purchases -> Suppliers), one file each,
+// kept per business (ownerGstin / ownerName, as purchases are). A bill keeps
+// its own copy of the supplier's details, so deleting one changes no bill.
+app.get('/api/suppliers', (req, res) => {
+  const list = readAllFromDir('suppliers');
+  list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }));
+  res.json(list);
+});
+
+app.post('/api/suppliers', (req, res) => {
+  const sup = req.body;
+  if (!sup || typeof sup !== 'object' || Array.isArray(sup)) return errRes(res, 400, 'bad-request');
+  if (sup.id !== undefined && (typeof sup.id !== 'string' || !sup.id.trim())) return errRes(res, 400, 'bad-request');
+  if (typeof sup.name !== 'string' || !sup.name.trim()) return res.status(400).json({ error: 'A supplier needs a name', code: 'bad-request' });
+  // v1.10.88 (#238) - opening balance and the payments against it.
+  const openingProblem = validateSupplierOpening(sup);
+  if (openingProblem) return res.status(400).json({ error: openingProblem, code: 'bad-request' });
+  if (!sup.id) sup.id = 'sup_' + Date.now() + crypto.randomBytes(3).toString('hex');
+  const dir = path.join(DATA_DIR, 'suppliers');
+  const filePath = path.join(dir, safeFileName(sup.id) + '.json');
+  if (!isPathInside(filePath, dir)) return errRes(res, 400, 'invalid-path');
+  writeJSON(filePath, sup);
+  res.json({ success: true, id: sup.id });
+});
+
+app.delete('/api/suppliers/:id', (req, res) => {
+  const dir = path.join(DATA_DIR, 'suppliers');
+  const filePath = path.join(dir, safeFileName(req.params.id) + '.json');
+  if (!isPathInside(filePath, dir)) return errRes(res, 400, 'invalid-path');
+  deleteFile(filePath);
+  res.json({ success: true });
+});
+
 // v1.10.85 - stock adjustments: stock damaged, lost, found, used in the shop
 // or an opening correction, one file each (data/stock-adjustments). The page
 // moves the product's stock (and back on delete), as for a debit note; the
@@ -1027,6 +1069,44 @@ app.post('/api/cash-book', (req, res) => {
 
 app.delete('/api/cash-book/:id', (req, res) => {
   const dir = path.join(DATA_DIR, 'cash-book');
+  const filePath = path.join(dir, safeFileName(req.params.id) + '.json');
+  if (!isPathInside(filePath, dir)) return errRes(res, 400, 'invalid-path');
+  try {
+    deleteFile(filePath);
+    res.json({ success: true });
+  } catch (err) {
+    errRes(res, 500, 'server-error', err);
+  }
+});
+
+// v1.10.88 (#245) - Cash & bank: money moved between your accounts, the
+// owner's money in and out, and opening balances (src/utils/transfers.js).
+// Checked with the same rules as the form; only known fields are stored.
+app.get('/api/transfers', (req, res) => {
+  const entries = readAllFromDir('transfers');
+  entries.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  res.json(entries);
+});
+
+app.post('/api/transfers', (req, res) => {
+  const problem = validateTransfer(req.body);
+  if (problem) return res.status(400).json({ error: problem, code: 'bad-request' });
+  const entry = cleanTransfer(req.body);
+  if (!entry.id) entry.id = 'trf_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+  else entry.updatedAt = new Date().toISOString();
+  const dir = path.join(DATA_DIR, 'transfers');
+  const filePath = path.join(dir, safeFileName(entry.id) + '.json');
+  if (!isPathInside(filePath, dir)) return errRes(res, 400, 'invalid-path');
+  try {
+    writeJSON(filePath, entry);
+    res.json({ success: true, id: entry.id, entry });
+  } catch (err) {
+    errRes(res, 500, 'server-error', err);
+  }
+});
+
+app.delete('/api/transfers/:id', (req, res) => {
+  const dir = path.join(DATA_DIR, 'transfers');
   const filePath = path.join(dir, safeFileName(req.params.id) + '.json');
   if (!isPathInside(filePath, dir)) return errRes(res, 400, 'invalid-path');
   try {
@@ -1693,9 +1773,11 @@ app.get('/api/export', (req, res) => {
     productions: readAllFromDir('productions'), // v1.10.83 (#115)
     purchaseOrders: readAllFromDir('purchase-orders'),
     debitNotes: readAllFromDir('debit-notes'), // v1.10.85 (#168)
+    suppliers: readAllFromDir('suppliers'), // v1.10.87 (#194)
     stockAdjustments: readAllFromDir('stock-adjustments'), // v1.10.85
     cashBook: readAllFromDir('cash-book'),
     bankStatements: readAllFromDir('bank-statements'), // v1.10.85 (#175)
+    transfers: readAllFromDir('transfers'), // v1.10.88 (#245)
     // v1.10.77 - never the PIN hash: a backup file can travel (email, Drive).
     meta: withoutLock(readJSON(META_PATH, {})),
     exportedAt: new Date().toISOString(),
@@ -1730,9 +1812,11 @@ app.post('/api/import', (req, res) => {
     productionCount: 0, productionSkipped: 0,
     purchaseOrderCount: 0, purchaseOrderSkipped: 0,
     debitNoteCount: 0, debitNoteSkipped: 0,
+    supplierCount: 0, supplierSkipped: 0,
     stockAdjustmentCount: 0, stockAdjustmentSkipped: 0,
     cashBookCount: 0, cashBookSkipped: 0,
     bankStatementCount: 0, bankStatementSkipped: 0,
+    transferCount: 0, transferSkipped: 0,
   };
 
   // Helper: upsert one entity to a directory, honouring the overwrite flag.
@@ -1768,12 +1852,16 @@ app.post('/api/import', (req, res) => {
   // v1.10.85 (#168) - saved as they are: the products in the same backup
   // already hold the stock these returns moved.
   (data.debitNotes || []).forEach(p => upsertOne('debit-notes', p, 'debitNoteCount', 'debitNoteSkipped'));
+  // v1.10.87 (#194) - saved suppliers.
+  (data.suppliers || []).forEach(p => upsertOne('suppliers', p, 'supplierCount', 'supplierSkipped'));
   // v1.10.85 - stock adjustments, saved as they are (the products hold their stock).
   (data.stockAdjustments || []).forEach(a => upsertOne('stock-adjustments', a, 'stockAdjustmentCount', 'stockAdjustmentSkipped'));
   // v1.10.83 - a cash entry that fails the form's checks is skipped, not saved.
   (data.cashBook || []).forEach(c => { if (validateCashEntry(c)) counts.cashBookSkipped++; else upsertOne('cash-book', cleanCashEntry(c), 'cashBookCount', 'cashBookSkipped'); });
   // v1.10.85 (#175) - bank statements and their matches; one that fails the checks is skipped.
   (data.bankStatements || []).forEach(b => { if (badBankStatement(b) || !b.id) counts.bankStatementSkipped++; else upsertOne('bank-statements', b, 'bankStatementCount', 'bankStatementSkipped'); });
+  // v1.10.88 (#245) - transfers and opening balances; one that fails the checks is skipped.
+  (data.transfers || []).forEach(t => { if (validateTransfer(t) || !t.id) counts.transferSkipped++; else upsertOne('transfers', cleanTransfer(t), 'transferCount', 'transferSkipped'); });
 
   // meta.json — same gating. Previously always overwrote → counters could
   // regress below existing bill numbers → collision loop on next save.
@@ -2177,18 +2265,14 @@ app.get('/api/check-update', async (req, res) => {
     return;
   }
   try {
-    // Two parallel fetches: package.json (definitive version source) and the
-    // GitHub Releases API (for release notes). Both have a 4s timeout so a
-    // flaky network can't lock the UI.
+    // The GitHub Releases API: the latest release's tag and notes. 4s timeout
+    // so a flaky network can't lock the UI.
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 4000);
-    const [pkgRes, relRes] = await Promise.all([
-      fetch('https://raw.githubusercontent.com/IamRamgarhia/Free-GST-Billing-Software/main/package.json', { signal: ctrl.signal }).catch(() => null),
-      fetch('https://api.github.com/repos/IamRamgarhia/Free-GST-Billing-Software/releases/latest', {
-        signal: ctrl.signal,
-        headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'FreeGSTBill-update-check' },
-      }).catch(() => null),
-    ]);
+    const relRes = await fetch('https://api.github.com/repos/IamRamgarhia/Free-GST-Billing-Software/releases/latest', {
+      signal: ctrl.signal,
+      headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'FreeGSTBill-update-check' },
+    }).catch(() => null);
     clearTimeout(t);
 
     let releaseNotes = null;
@@ -2204,14 +2288,12 @@ app.get('/api/check-update', async (req, res) => {
     }
 
     // #105: the updater installs the latest RELEASE, so its tag is the version
-    // on offer. main's package.json can be ahead of it (merged, not released
-    // yet) and then offered an update that re-installed the same version.
-    // package.json is only the fallback when the Releases API can't be read.
-    let latest = /^v?\d+\.\d+\.\d+$/.test(releaseTag || '') ? releaseTag.replace(/^v/, '') : null;
-    if (!latest) {
-      if (!pkgRes?.ok) throw new Error('GitHub fetch failed');
-      latest = (await pkgRes.json()).version;
-    }
+    // on offer. v1.10.88 (ERR-104): no fallback to package.json on main any
+    // more. When the Releases API can't be read (GitHub allows 60 calls an
+    // hour per connection) main's version, ahead of the release on release
+    // day, was offered with no notes: an update that could not be installed.
+    const latest = /^v?\d+\.\d+\.\d+$/.test(releaseTag || '') ? releaseTag.replace(/^v/, '') : null;
+    if (!latest) throw new Error('GitHub Releases could not be read');
     const updateAvailable = compareSemver(latest, pkg.version) > 0;
 
     res.json({
@@ -2757,38 +2839,52 @@ function backupSourceDir(date) {
   return extra && fs.existsSync(extra) ? extra : local;
 }
 
+// v1.10.88 (maintainer: "for some users it stuck on this screen") - the daily
+// snapshot copies the data folder WITHOUT blocking the server. It used to copy
+// every file synchronously 5 seconds after start-up; with big books, a slow
+// disk or an antivirus checking each file, the server answered nothing for that
+// long, and the app window (which asks /api/lock before drawing) stayed blank
+// on the first start of each day. Copied under a temporary name and renamed,
+// so a half-done copy is never taken for a backup. One run at a time.
+let dailyBackupRun = null;
 function runDailyBackup() {
-  try {
-    ensureDir(BACKUPS_DIR);
-    const today = todayLocalIso();
-    const target = path.join(BACKUPS_DIR, today);
-    // Returns the copy's promise, so POST /api/backup-folder can report it.
-    if (fs.existsSync(target)) return copyBackupToExtraFolder(today);
-    ensureDir(target);
-    const entries = fs.readdirSync(DATA_DIR, { withFileTypes: true });
-    for (const entry of entries) {
-      // v1.10.31 — Data-F7.1: `trash` is now INCLUDED in daily backups.
-      // Previously excluded → users restoring last week's backup lost every
-      // bill they'd trashed since, breaking the 30-day soft-delete promise.
-      // We still skip `backups` (no recursion) and log files.
-      if (NOT_BACKED_UP.has(entry.name)) continue;
-      const src = path.join(DATA_DIR, entry.name);
-      const dst = path.join(target, entry.name);
-      if (entry.isDirectory()) copyDirRecursive(src, dst);
-      else fs.copyFileSync(src, dst);
+  if (dailyBackupRun) return dailyBackupRun;
+  dailyBackupRun = (async () => {
+    try {
+      ensureDir(BACKUPS_DIR);
+      const today = todayLocalIso();
+      const target = path.join(BACKUPS_DIR, today);
+      // Returns the copy's promise, so POST /api/backup-folder can report it.
+      if (fs.existsSync(target)) return copyBackupToExtraFolder(today);
+      const tmp = `${target}.partial`;
+      await fs.promises.rm(tmp, { recursive: true, force: true });
+      await makeDirAsync(tmp);
+      for (const entry of await fs.promises.readdir(DATA_DIR, { withFileTypes: true })) {
+        // v1.10.31 — Data-F7.1: `trash` is now INCLUDED in daily backups.
+        // Previously excluded → users restoring last week's backup lost every
+        // bill they'd trashed since, breaking the 30-day soft-delete promise.
+        // We still skip `backups` (no recursion) and log files.
+        if (NOT_BACKED_UP.has(entry.name)) continue;
+        const src = path.join(DATA_DIR, entry.name);
+        const dst = path.join(tmp, entry.name);
+        if (entry.isDirectory()) await copyDirAsync(src, dst);
+        else await fs.promises.copyFile(src, dst);
+      }
+      await fs.promises.rename(tmp, target);
+      console.log(`[backup] Daily snapshot saved: ${target}`);
+      const copied = copyBackupToExtraFolder(today);
+      const all = fs.readdirSync(BACKUPS_DIR).filter(n => /^\d{4}-\d{2}-\d{2}$/.test(n)).sort();
+      while (all.length > 30) {
+        const oldest = all.shift();
+        const oldestPath = path.join(BACKUPS_DIR, oldest);
+        try { await fs.promises.rm(oldestPath, { recursive: true, force: true }); } catch { /* ignore */ }
+      }
+      return copied;
+    } catch (err) {
+      console.warn('[backup] Daily backup failed:', err.message);
     }
-    console.log(`[backup] Daily snapshot saved: ${target}`);
-    const copied = copyBackupToExtraFolder(today);
-    const all = fs.readdirSync(BACKUPS_DIR).filter(n => /^\d{4}-\d{2}-\d{2}$/.test(n)).sort();
-    while (all.length > 30) {
-      const oldest = all.shift();
-      const oldestPath = path.join(BACKUPS_DIR, oldest);
-      try { fs.rmSync(oldestPath, { recursive: true, force: true }); } catch { /* ignore */ }
-    }
-    return copied;
-  } catch (err) {
-    console.warn('[backup] Daily backup failed:', err.message);
-  }
+  })().finally(() => { dailyBackupRun = null; });
+  return dailyBackupRun;
 }
 
 setTimeout(runDailyBackup, 5000);
@@ -3413,7 +3509,8 @@ function generateFromTemplate(tpl, today) {
       // The client's sales so far this year, for the ₹50L TCS/TDS threshold.
       const ytd = clientYearToDate(readAllFromDir('bills'), tpl.clientName, today);
       // v1.10.85 (#180) - a template made before 1 April 2026 bills under the 2025 Act's sections.
-      const opts = withNewActSections(tpl.invoiceOptions || {}, invoiceDate);
+      // v1.10.88 - a new invoice: CGST + SGST add up to its tax exactly (GST_SPLIT_EXACT).
+      const opts = { ...withNewActSections(tpl.invoiceOptions || {}, invoiceDate), gstSplit: GST_SPLIT_EXACT };
       const totals = templateTotals({ ...tpl, invoiceOptions: opts }, profile, { tcsCumulativeThisYear: ytd, tdsCumulativeThisYear: ytd });
       const totalAmount = totals.total;
       const taxTotal = totals.totalTaxAmount;
@@ -3438,6 +3535,7 @@ function generateFromTemplate(tpl, today) {
         generatedFrom: tpl.id,
         autoGenerated: true,
         autoGeneratedAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(), // v1.10.87 (#230) - for Date & time on the invoice
         data: {
           profile,
           client: {

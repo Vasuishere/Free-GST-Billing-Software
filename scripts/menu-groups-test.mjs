@@ -32,7 +32,7 @@ console.log('Old saved orders (v1.10.83 - v1.10.85, no groups)');
 // v1.10.86 - 'controlpanel' (moved into Settings) in an old saved order is ignored too.
 const old = ['reports', 'dashboard', 'expenses', 'inventory', 'clients', 'settings', 'controlpanel', 'support', 'ghost'];
 eq(items(old, 'sales').slice(0, 2), ['dashboard', 'clients'], 'items keep their saved order inside their default group');
-eq(items(old, 'stock'), ['expenses', 'inventory', 'purchases'], 'saved order first, the rest after');
+eq(items(old, 'stock'), ['expenses', 'inventory', 'purchases', 'inquiries'], 'saved order first, the rest after');
 eq(items(old, 'money')[0], 'reports', 'Reports first in Money & reports, as saved');
 eq(orderedMenu(old).filter(m => m.section === 'bottom').map(m => m.id), ['settings', 'support'], 'bottom part keeps its saved order');
 eq(orderedMenu(old).length, MENU_ITEMS.length, 'unknown ids ignored, nothing lost');
@@ -52,6 +52,7 @@ eq(groupOfItem(o, 'cashbook'), 'sales', 'groupOfItem follows');
 eq(shape(normalOrder(o)), shape(o), 'saved list reads back the same');
 o = moveItem([], 'inventory', 'money', null);
 o = moveItem(o, 'purchases', 'money', null);
+o = moveItem(o, 'inquiries', 'money', null);
 o = moveItem(o, 'expenses', 'money', null);
 eq(items(o, 'stock'), [], 'a group can be emptied');
 eq(menuGroups(o).map(g => g.id), ['sales', 'stock', 'money'], 'the empty group stays (so items can go back)');

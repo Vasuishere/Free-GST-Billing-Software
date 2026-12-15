@@ -229,7 +229,7 @@ const foreignReceiptFields = (input) => {
   };
 };
 
-export default function Dashboard({ onNew, onEdit, onPrint, onDuplicate, onConvert, onOpenProducts, onOpenPurchases, onOpenSettings, onOpenGuide, onOpenSupport, activeProfile }) {
+export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDuplicate, onConvert, onOpenProducts, onOpenPurchases, onOpenSettings, onOpenGuide, onOpenSupport, activeProfile }) {
   // v1.10.64 — requested (#55, @sangwanmail-eng): "An invoice belonging to one
   // company should not appear under the other."
   //
@@ -1559,7 +1559,16 @@ export default function Dashboard({ onNew, onEdit, onPrint, onDuplicate, onConve
             </>
           )}
         </>}
-        primary={<button className="btn btn-primary" onClick={onNew}><Plus size={18} /> New Invoice</button>}
+        primary={
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {onNewEnquiry && (
+              <button type="button" className="btn btn-secondary" onClick={onNewEnquiry}>
+                <Plus size={18} /> Add New Enquiry
+              </button>
+            )}
+            <button className="btn btn-primary" onClick={onNew}><Plus size={18} /> New Invoice</button>
+          </div>
+        }
       />
 
       {/* v1.10.69 - a new user used to land here on "No invoices yet." and

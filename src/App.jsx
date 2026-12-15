@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
-import { Home, FileText, Settings, Plus, Users, Package, BarChart3, Wallet, RefreshCw, Receipt, BookOpen, Moon, Sun, Download, X, ShoppingCart, ChevronDown, Building2, Pencil, HelpCircle, Search, Command, Bell, Calculator, Menu, Heart, Banknote } from 'lucide-react';
+import { Home, FileText, Settings, Plus, Users, Package, BarChart3, Wallet, RefreshCw, Receipt, BookOpen, Moon, Sun, Download, X, ShoppingCart, ChevronDown, Building2, Pencil, HelpCircle, Search, Command, Bell, Calculator, Menu, Heart, Banknote, ClipboardList } from 'lucide-react';
 import { getAllProfilesWithHidden, saveProfile, getEnabledModules, getMenuOrder, getMenuHidden, getMenuDots, onMenuChanged, getAllBills, getAllProducts, getAllRecurring, getStockAlertSettings, runUpdateNow, getLockStatus, visibleProfiles, hasHiddenProfiles, openHiddenCompanies, hideCompaniesAgain, isOpenedHidden, DATA_SAVED_EVENT } from './store';
 import { isModuleEnabled, localToday, DOCS_URL, trackedStock } from './utils';
 import { isLocalhostOrigin } from './utils/browserApi';
@@ -47,13 +47,19 @@ const CashBook = lazy(() => import('./components/CashBook'));
 const GSTReturns = lazy(() => import('./components/GSTReturns'));
 const IncomeTax = lazy(() => import('./components/IncomeTax'));
 const PurchaseBills = lazy(() => import('./components/PurchaseBills'));
+const InquiriesDashboard = lazy(() => import('./components/InquiriesDashboard'));
+const Step1ContactDetails = lazy(() => import('./components/enquiry/Step1ContactDetails'));
+const Step2Requirements = lazy(() => import('./components/enquiry/Step2Requirements'));
+const Step3Review = lazy(() => import('./components/enquiry/Step3Review'));
 const SupportView = lazy(() => import('./components/SupportView'));
+import { EnquiryProvider } from './context/EnquiryContext';
 import StarBanner from './components/StarBanner';
 import AppFooter from './components/AppFooter';
 import OfflineModeButton from './components/OfflineModeButton';
 import PhonePairButton from './components/PhonePairButton';
 import { isOfflineMode } from './utils/offlineMode';
 import { startView } from './utils/listPrefs';
+import { pathForView, viewForPath } from './utils/routes';
 import HelpButton from './components/HelpButton';
 import ActionsMenu from './components/ActionsMenu';
 import { lockNow } from './utils/appLock';
@@ -92,6 +98,10 @@ function App() {
   // v1.10.86 - the second first-run window (SetupWizard: business type, paper,
   // language) is gone; the welcome asks the business type itself.
   const [currentView, setCurrentView] = useState(() => {
+    try {
+      const path = window.location.pathname;
+      if (path !== '/') return viewForPath(path) || 'dashboard';
+    } catch { /* ignore */ }
     // PWA manifest "shortcuts" deep-link in via ?view=X (e.g. right-clicking
     // the pinned taskbar icon → "New Invoice" opens /?view=new). Honour that
     // before falling back to whatever the user was last looking at.
@@ -99,7 +109,7 @@ function App() {
       const params = new URLSearchParams(window.location.search);
       const v = params.get('view');
       // v1.10.74 - 'controlpanel' added so ?view=controlpanel deep links work too.
-      const valid = ['dashboard', 'new', 'clients', 'vendors', 'inventory', 'expenses', 'purchases', 'recurring', 'receipts', 'cashbook', 'reports', 'filing', 'incometax', 'settings', 'controlpanel', 'support'];
+      const valid = ['dashboard', 'new', 'clients', 'vendors', 'inventory', 'inquiries', 'expenses', 'purchases', 'recurring', 'receipts', 'cashbook', 'reports', 'filing', 'incometax', 'settings', 'controlpanel', 'support'];
       if (v && valid.includes(v)) {
         // Strip the query string so a refresh doesn't keep snapping back to
         // the shortcut target — only the *first* navigation honours it.
@@ -111,8 +121,41 @@ function App() {
     const last = sessionStorage.getItem('gst_currentView');
     // v1.10.86 - a new tab or window opens on the screen chosen in Customise
     // Dashboard ("Open the app on"); a reload keeps the screen it was on.
-    return last && last !== 'guide' ? fromControlPanel(last) : startView();
+    return last && last !== 'guide' ? fromControlPanel(viewForPath(last) || last) : startView();
   });
+
+  const navigateToView = (view, { replace = false } = {}) => {
+    const nextView = pathForView(view) ? view : viewForPath(view);
+    const path = pathForView(nextView);
+    if (!path) return;
+    try {
+      if (window.location.pathname !== path) {
+        window.history[replace ? 'replaceState' : 'pushState']({}, '', path);
+      }
+    } catch { /* ignore */ }
+    setCurrentView(nextView);
+  };
+
+  const navigateToEnquiryStep = (slug, { replace = false } = {}) => {
+    navigateToView(slug, { replace });
+  };
+
+  useEffect(() => {
+    const onPopState = () => {
+      const view = viewForPath(window.location.pathname);
+      if (view) setCurrentView(view);
+      else navigateToView('dashboard', { replace: true });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [currentView]);
+
+  useEffect(() => {
+    try {
+      const path = pathForView(currentView);
+      if (path && window.location.pathname !== path) window.history.replaceState({}, '', path);
+    } catch { /* ignore */ }
+  }, [currentView]);
   const [profile, setProfile] = useState(null);
   // v1.10.83 - the menu's own name and logo, as last shown (see `brand` below).
   const [menuBrandCache] = useState(() => {
@@ -558,7 +601,7 @@ function App() {
     setEditorKey((k) => k + 1);
     sessionStorage.removeItem('gst_invoiceDraft');
     setEditingBill(null);
-    setCurrentView('new');
+    navigateToView('new');
   };
 
   // v1.10.86 - from a client's account: a new invoice with that client filled
@@ -570,14 +613,14 @@ function App() {
   };
   const handleRecordPaymentFor = (clientName) => {
     try { sessionStorage.setItem('gst_receiptFor', clientName || ''); } catch { /* storage blocked */ }
-    setCurrentView('receipts');
+    navigateToView('receipts');
   };
 
   const handleEditInvoice = (bill) => {
     setEditorKey((k) => k + 1);
     sessionStorage.removeItem('gst_invoiceDraft');
     setEditingBill(bill);
-    setCurrentView('new');
+    navigateToView('new');
   };
 
   // v1.10.77 (#86) - Print from the Dashboard row: opens the invoice just long
@@ -587,7 +630,7 @@ function App() {
     setEditorKey((k) => k + 1);
     sessionStorage.removeItem('gst_invoiceDraft');
     setEditingBill({ ...bill, _printOnOpen: true });
-    setCurrentView('new');
+    navigateToView('new');
   };
 
   const handleDuplicateInvoice = (bill) => {
@@ -596,7 +639,7 @@ function App() {
     const clone = JSON.parse(JSON.stringify(bill));
     clone._isDuplicate = true;
     setEditingBill(clone);
-    setCurrentView('new');
+    navigateToView('new');
   };
 
   // v1.10.85 (#135) - also quotation -> sales order, and a sales order's
@@ -608,7 +651,7 @@ function App() {
     clone._isDuplicate = true;
     clone._convertToType = clone._convertToType || type;
     setEditingBill(clone);
-    setCurrentView('new');
+    navigateToView('new');
   };
 
   // Pull the user's module preferences once per render. Re-mount happens
@@ -632,10 +675,27 @@ function App() {
   // If the user just disabled the module backing the current view, kick them to dashboard
   // so they don't land on an empty page after toggling.
   useEffect(() => {
-    const map = { new: 'invoicing', clients: 'clients', vendors: 'purchases', inventory: 'inventory', expenses: 'expenses', purchases: 'purchases', recurring: 'recurring', receipts: 'receipts', cashbook: 'cashBook', reports: 'reports', filing: 'gstReturns', incometax: 'incomeTax' };
+    const map = {
+      new: 'invoicing',
+      clients: 'clients',
+      vendors: 'purchases',
+      inventory: 'inventory',
+      inquiries: 'inquiries',
+      '/enquiry/step-1-contact-details': 'inquiries',
+      '/enquiry/step-2-requirements': 'inquiries',
+      '/enquiry/step-3-review': 'inquiries',
+      expenses: 'expenses',
+      purchases: 'purchases',
+      recurring: 'recurring',
+      receipts: 'receipts',
+      cashbook: 'cashBook',
+      reports: 'reports',
+      filing: 'gstReturns',
+      incometax: 'incomeTax',
+    };
     const moduleForView = map[currentView];
     if (moduleForView && !isModuleEnabled(moduleForView, enabledModules)) {
-      setCurrentView('dashboard');
+      navigateToView('dashboard');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentView, JSON.stringify(enabledModules)]);
@@ -649,6 +709,7 @@ function App() {
     inventory: { icon: Package, label: 'Products' },
     expenses: { icon: Wallet, label: 'Expenses' },
     purchases: { icon: ShoppingCart, label: 'Purchases' },
+    inquiries: { icon: ClipboardList, label: 'Inquiries' },
     recurring: { icon: RefreshCw, label: 'Recurring' },
     receipts: { icon: Receipt, label: 'Receipts' },
     cashbook: { icon: Banknote, label: 'Cash book' },
@@ -678,7 +739,7 @@ function App() {
   // v1.10.86 - a Settings tab / section from the sidebar (as openSettingsAt below).
   const openSettingsSection = (sectionId) => {
     try { sessionStorage.setItem('gst_settingsTab', sectionId); } catch { /* storage blocked */ }
-    setCurrentView('settings');
+    navigateToView('settings');
     setTimeout(() => window.dispatchEvent(new CustomEvent('fgsb:settings-open', { detail: sectionId })), 80);
   };
   // v1.10.83 - small buttons at the top right of every screen (asked for:
@@ -747,13 +808,13 @@ function App() {
     /* v1.10.86 - the pairing QR code, or why it cannot be shown yet. */
     phone: <PhonePairButton key={id} className="topbar-btn topbar-phone" onOpenSettings={() => {
       try { sessionStorage.setItem('gst_settingsTab', 'section-phone'); } catch { /* storage blocked */ }
-      setCurrentView('settings');
+      navigateToView('settings');
       setTimeout(() => window.dispatchEvent(new CustomEvent('fgsb:settings-open', { detail: 'section-phone' })), 80);
     }} />,
     /* v1.10.83 - Offline mode on / off, and what it changes. */
     offline: <OfflineModeButton key={id} className="topbar-btn" onOpenSettings={() => {
       try { sessionStorage.setItem('gst_settingsTab', 'section-privacy'); } catch { /* storage blocked */ }
-      setCurrentView('settings');
+      navigateToView('settings');
     }} />,
     darkMode: (
       <button key={id} type="button" className="topbar-btn" onClick={() => setDarkMode(d => !d)}
@@ -1010,7 +1071,7 @@ function App() {
               )}
               <button
                 className="profile-switcher-item profile-switcher-manage"
-                onClick={() => { setShowProfileMenu(false); setCurrentView('settings'); }}
+                onClick={() => { setShowProfileMenu(false); navigateToView('settings'); }}
               >
                 Manage profiles...
               </button>
@@ -1021,7 +1082,7 @@ function App() {
         <nav className="sidebar-nav">
           {/* v1.10.86 - in groups that open and close; arranged in Customise menu (the pencil). */}
           <SidebarMenu items={navItems.filter(i => !menuHidden.includes(i.id))} currentView={currentView} dots={dots}
-            onPick={(item) => (item.onClick ? item.onClick() : setCurrentView(item.id))} />
+            onPick={(item) => (item.onClick ? item.onClick() : navigateToView(item.id))} />
           <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
             {/* Update-available banner — only shows when GitHub has a newer version
                 AND the user hasn't already dismissed THIS specific version. New
@@ -1056,7 +1117,7 @@ function App() {
               support: (
                 <button key={id}
                   className={`nav-btn nav-btn-support${currentView === 'support' ? ' nav-btn-support-active' : ''}`}
-                  onClick={() => setCurrentView('support')}
+                  onClick={() => navigateToView('support')}
                   title="Who makes this app, and how to help"
                 >
                   <Heart size={18} /> Support &amp; About
@@ -1065,7 +1126,7 @@ function App() {
               settings: (
                 <button key={id}
                   className={`nav-btn ${currentView === 'settings' ? 'nav-btn-active' : ''}`}
-                  onClick={() => setCurrentView('settings')}
+                  onClick={() => navigateToView('settings')}
                   title={dots.settings?.text}
                 >
                   <Settings size={18} /> Settings
@@ -1094,15 +1155,15 @@ function App() {
         {/* v1.10.83 - a screen that throws shows "ran into a problem" here
             instead of blanking the app; keyed by screen so the sidebar works
             and opening another screen starts clean. */}
-        <ErrorBoundary key={currentView} onHome={() => setCurrentView('dashboard')}>
+        <ErrorBoundary key={currentView} onHome={() => navigateToView('dashboard')}>
         {currentView !== 'new' && <StarBanner />}
         {currentView === 'dashboard' && (
-          <Dashboard onNew={handleNewInvoice} onEdit={handleEditInvoice} onPrint={handlePrintInvoice} onDuplicate={handleDuplicateInvoice} onConvert={handleConvertToInvoice} onOpenProducts={() => setCurrentView('inventory')} onOpenPurchases={() => setCurrentView('purchases')} onOpenSettings={() => setCurrentView('settings')} onOpenGuide={openDocs} onOpenSupport={() => setCurrentView('support')} activeProfile={profile} />
+          <Dashboard onNew={handleNewInvoice} onNewEnquiry={() => navigateToEnquiryStep('/enquiry/step-1-contact-details')} onEdit={handleEditInvoice} onPrint={handlePrintInvoice} onDuplicate={handleDuplicateInvoice} onConvert={handleConvertToInvoice} onOpenProducts={() => navigateToView('inventory')} onOpenPurchases={() => navigateToView('purchases')} onOpenSettings={() => navigateToView('settings')} onOpenGuide={openDocs} onOpenSupport={() => navigateToView('support')} activeProfile={profile} />
         )}
         {currentView === 'new' && (
           <InvoiceGenerator
             key={editorKey}
-            onBack={() => { setEditingBill(null); setCurrentView('dashboard'); }}
+            onBack={() => { setEditingBill(null); navigateToView('dashboard'); }}
             profile={profile} editingBill={editingBill}
           />
         )}
@@ -1140,6 +1201,7 @@ function App() {
         )}
         {/* v1.10.4 — All lazy views under one Suspense boundary. Only the
              matched view's chunk actually loads; others stay unfetched. */}
+        <EnquiryProvider>
         <Suspense fallback={<ViewLoading />}>
         {(currentView === 'clients' || currentView === 'vendors') && (
           <ClientsView
@@ -1151,12 +1213,12 @@ function App() {
             onEdit={handleEditInvoice}
             onDuplicate={handleDuplicateInvoice}
             onPrint={handlePrintInvoice}
-            onOpenPurchases={() => setCurrentView('purchases')}
+            onOpenPurchases={() => navigateToView('purchases')}
           />
         )}
         {currentView === 'inventory' && (
           // v1.10.83 (#115) - remounted per business, like the screens below, so its production list follows the switch.
-          <InventoryView key={businessKey} onOpenPurchases={() => setCurrentView('purchases')} />
+          <InventoryView key={businessKey} onOpenPurchases={() => navigateToView('purchases')} />
         )}
         {/* v1.10.66 (#64 item 1) — `key={businessKey}` remounts these screens
             when the business changes. Each reads the business once when it
@@ -1167,7 +1229,28 @@ function App() {
           <ExpenseTracker key={businessKey} />
         )}
         {currentView === 'purchases' && (
-          <PurchaseBills key={businessKey} onOpenGstReturns={() => setCurrentView('filing')} />
+          <PurchaseBills key={businessKey} onOpenGstReturns={() => navigateToView('filing')} />
+        )}
+        {currentView === 'inquiries' && (
+          <InquiriesDashboard key={businessKey} onNewInquiry={() => navigateToEnquiryStep('/enquiry/step-1-contact-details')} />
+        )}
+        {currentView === '/enquiry/step-1-contact-details' && (
+          <Step1ContactDetails
+            onNavigateStep={navigateToEnquiryStep}
+            onBackToDashboard={() => navigateToView('inquiries')}
+          />
+        )}
+        {currentView === '/enquiry/step-2-requirements' && (
+          <Step2Requirements
+            onNavigateStep={navigateToEnquiryStep}
+            onBackToDashboard={() => navigateToView('inquiries')}
+          />
+        )}
+        {currentView === '/enquiry/step-3-review' && (
+          <Step3Review
+            onNavigateStep={navigateToEnquiryStep}
+            onBackToDashboard={() => navigateToView('inquiries')}
+          />
         )}
         {currentView === 'recurring' && (
           <RecurringInvoices key={businessKey} onEdit={handleEditInvoice} />
@@ -1176,13 +1259,13 @@ function App() {
           <ReceiptVoucher key={businessKey} />
         )}
         {currentView === 'cashbook' && (
-          <CashBook key={businessKey} onOpenView={setCurrentView} />
+          <CashBook key={businessKey} onOpenView={navigateToView} />
         )}
         {currentView === 'reports' && (
           <ReportsView key={businessKey} />
         )}
         {currentView === 'filing' && (
-          <GSTReturns key={businessKey} onOpenPurchases={() => setCurrentView('purchases')} />
+          <GSTReturns key={businessKey} onOpenPurchases={() => navigateToView('purchases')} />
         )}
         {currentView === 'incometax' && (
           <IncomeTax key={businessKey} />
@@ -1194,8 +1277,9 @@ function App() {
           <SupportView />
         )}
         </Suspense>
+        </EnquiryProvider>
         {/* Version + DiceCodes line: Dashboard only, so it never takes space on working screens. */}
-        {currentView === 'dashboard' && <AppFooter onOpenSupport={() => setCurrentView('support')} />}
+        {currentView === 'dashboard' && <AppFooter onOpenSupport={() => navigateToView('support')} />}
         </ErrorBoundary>
         </PageBarSlots.Provider>
       </div>
@@ -1233,7 +1317,7 @@ function App() {
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
                 {isLive('autoFire') && (
-                  <button type="button" className="notice notice-info" onClick={() => { setShowNotifs(false); setCurrentView('dashboard'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
+                  <button type="button" className="notice notice-info" onClick={() => { setShowNotifs(false); navigateToView('dashboard'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
                     <span className="notice-icon">🔁</span>
                     <div style={{ flex: 1 }}>
                       <strong>{notifications.autoFire.count} recurring invoice{notifications.autoFire.count !== 1 ? 's' : ''} auto-generated today</strong>
@@ -1245,7 +1329,7 @@ function App() {
                 )}
                 {/* v1.10.86 - a due template the server did not make (the app was off, or it failed). */}
                 {isLive('recurringDue') && (
-                  <button type="button" className="notice notice-warn" onClick={() => { setShowNotifs(false); setCurrentView('recurring'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
+                  <button type="button" className="notice notice-warn" onClick={() => { setShowNotifs(false); navigateToView('recurring'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
                     <span className="notice-icon">🔁</span>
                     <div style={{ flex: 1 }}>
                       <strong>{notifications.recurringDue.length} recurring invoice{notifications.recurringDue.length !== 1 ? 's' : ''} due to be made</strong>
@@ -1256,7 +1340,7 @@ function App() {
                   </button>
                 )}
                 {isLive('overdue') && (
-                  <button type="button" className="notice notice-danger" onClick={() => { setShowNotifs(false); setCurrentView('dashboard'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
+                  <button type="button" className="notice notice-danger" onClick={() => { setShowNotifs(false); navigateToView('dashboard'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
                     <span className="notice-icon">⚠</span>
                     <div style={{ flex: 1 }}>
                       <strong>{notifications.overdue.length} overdue invoice{notifications.overdue.length !== 1 ? 's' : ''}</strong>
@@ -1267,7 +1351,7 @@ function App() {
                   </button>
                 )}
                 {isLive('dueSoon') && (
-                  <button type="button" className="notice notice-warn" onClick={() => { setShowNotifs(false); setCurrentView('dashboard'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
+                  <button type="button" className="notice notice-warn" onClick={() => { setShowNotifs(false); navigateToView('dashboard'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
                     <span className="notice-icon">⏰</span>
                     <div style={{ flex: 1 }}>
                       <strong>{notifications.dueSoon.length} invoice{notifications.dueSoon.length !== 1 ? 's' : ''} due in next 3 days</strong>
@@ -1278,7 +1362,7 @@ function App() {
                   </button>
                 )}
                 {isLive('filings') && (
-                  <button type="button" className="notice notice-info" onClick={() => { setShowNotifs(false); setCurrentView('filing'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
+                  <button type="button" className="notice notice-info" onClick={() => { setShowNotifs(false); navigateToView('filing'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
                     <span className="notice-icon">📋</span>
                     <div style={{ flex: 1 }}>
                       <strong>{notifications.filings.length} GST filing{notifications.filings.length !== 1 ? 's' : ''} due in next 10 days</strong>
@@ -1289,7 +1373,7 @@ function App() {
                   </button>
                 )}
                 {isLive('lowStock') && (
-                  <button type="button" className="notice notice-note" onClick={() => { setShowNotifs(false); setCurrentView('inventory'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
+                  <button type="button" className="notice notice-note" onClick={() => { setShowNotifs(false); navigateToView('inventory'); }} style={{ cursor: 'pointer', border: 'none', textAlign: 'left' }}>
                     <span className="notice-icon">📦</span>
                     <div style={{ flex: 1 }}>
                       <strong>{notifications.lowStock.length} product{notifications.lowStock.length !== 1 ? 's' : ''} low on stock</strong>

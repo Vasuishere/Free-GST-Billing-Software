@@ -189,7 +189,7 @@ app.use((req, res, next) => {
 });
 
 // Ensure data directory and sub-directories exist
-const DIRS = ['bills', 'clients', 'vendors', 'templates', 'products', 'expenses', 'recurring', 'receipts', 'profiles', 'purchases', 'productions', 'purchase-orders', 'cash-book', 'debit-notes', 'bank-statements', 'stock-adjustments'];
+const DIRS = ['bills', 'clients', 'vendors', 'templates', 'products', 'expenses', 'recurring', 'receipts', 'profiles', 'purchases', 'productions', 'purchase-orders', 'cash-book', 'debit-notes', 'bank-statements', 'stock-adjustments', 'inquiries'];
 // v1.10.83 - a data folder the app may not write to (inside Program Files, a
 // read-only drive, antivirus "controlled folder access") or a full disk used
 // to crash here with a raw stack trace the launcher never showed. Say it in
@@ -1198,6 +1198,40 @@ app.post('/api/cash-book', (req, res) => {
 
 app.delete('/api/cash-book/:id', (req, res) => {
   const dir = path.join(DATA_DIR, 'cash-book');
+  const filePath = path.join(dir, safeFileName(req.params.id) + '.json');
+  if (!isPathInside(filePath, dir)) return errRes(res, 400, 'invalid-path');
+  try {
+    deleteFile(filePath);
+    res.json({ success: true });
+  } catch (err) {
+    errRes(res, 500, 'server-error', err);
+  }
+});
+
+// ---- Material Inquiries (IRN) ----
+app.get('/api/inquiries', (req, res) => {
+  const list = readAllFromDir('inquiries');
+  list.sort((a, b) => String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || '')));
+  res.json(list);
+});
+
+app.post('/api/inquiries', (req, res) => {
+  const inq = { ...(req.body || {}) };
+  if (!inq.id) inq.id = 'inq_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+  else inq.updatedAt = new Date().toISOString();
+  const dir = path.join(DATA_DIR, 'inquiries');
+  const filePath = path.join(dir, safeFileName(inq.id) + '.json');
+  if (!isPathInside(filePath, dir)) return errRes(res, 400, 'invalid-path');
+  try {
+    writeJSON(filePath, inq);
+    res.json({ success: true, id: inq.id });
+  } catch (err) {
+    errRes(res, 500, 'server-error', err);
+  }
+});
+
+app.delete('/api/inquiries/:id', (req, res) => {
+  const dir = path.join(DATA_DIR, 'inquiries');
   const filePath = path.join(dir, safeFileName(req.params.id) + '.json');
   if (!isPathInside(filePath, dir)) return errRes(res, 400, 'invalid-path');
   try {
