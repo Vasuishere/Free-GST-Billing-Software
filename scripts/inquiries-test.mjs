@@ -5,6 +5,8 @@ import {
   createEmptyInquiryItem,
   effectiveUnitOf,
   appendInquiryItem,
+  estimateQuotationMargin,
+  quotationLinesFromInquiry,
   upsertVendorQuote,
   calculateVendorQuoteTotals,
   lowestVendorRateForItem,
@@ -61,6 +63,48 @@ assert.equal(updatedInquiry.createdAt, existingInquiry.createdAt);
 assert.deepEqual(updatedInquiry.items, [...existingInquiry.items, appendedItem]);
 assert.equal(existingInquiry.items.length, 1);
 assert.equal(updatedInquiry.updatedAt, '2026-12-06T10:00:00.000Z');
+
+const quotationLines = quotationLinesFromInquiry(
+  {
+    items: [
+      { id: 'inquiry-line-1', itemName: 'Wire', quantity: 12, unit: 'm' },
+      { id: 'inquiry-line-2', itemName: 'Unmatched item', quantity: 2, unit: 'pcs' },
+      { id: 'inquiry-line-3', itemName: 'Hook', quantity: 3, unit: 'pcs' },
+    ],
+    vendorQuotes: [
+      { vendorName: 'Vendor One', items: [{ itemId: 'inquiry-line-1', rate: 46, gstPercent: 18 }] },
+      { vendorName: 'Vendor Two', items: [{ itemId: 'inquiry-line-1', rate: 42, gstPercent: 12 }] },
+    ],
+  },
+  [
+    { id: 'product-wire', name: 'wire', hsn: '1234', purchasePrice: 45, sellingPrice: 80, taxPercent: 18 },
+    { id: 'product-hook', name: 'Hook', purchasePrice: 19 },
+  ],
+  5
+);
+assert.deepEqual(quotationLines.items.map(({ id, name, quantity, unit, rate, productId }) => ({
+  id, name, quantity, unit, rate, productId,
+})), [
+  { id: 'inquiry-line-1', name: 'Wire', quantity: 12, unit: 'm', rate: '', productId: 'product-wire' },
+  { id: 'inquiry-line-2', name: 'Unmatched item', quantity: 2, unit: 'pcs', rate: '', productId: undefined },
+  { id: 'inquiry-line-3', name: 'Hook', quantity: 3, unit: 'pcs', rate: '', productId: 'product-hook' },
+]);
+assert.deepEqual(quotationLines.purchaseRates, {
+  'inquiry-line-1': { rate: 42, source: 'vendor' },
+  'inquiry-line-3': { rate: 19, source: 'product' },
+});
+assert.ok(quotationLines.items.every((item) => !Object.hasOwn(item, 'purchasePrice')));
+assert.ok(quotationLines.items.every((item) => !Object.values(item).some((value) => [45, 19].includes(value))));
+assert.deepEqual(estimateQuotationMargin(25, 27, 1), {
+  profit: 2,
+  profitPerUnit: 2,
+  margin: 2 / 27 * 100,
+});
+assert.deepEqual(estimateQuotationMargin(25, 54, 2), {
+  profit: 4,
+  profitPerUnit: 2,
+  margin: 4 / 54 * 100,
+});
 
 const pricedInquiry = {
   ...existingInquiry,

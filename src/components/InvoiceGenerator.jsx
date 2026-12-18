@@ -2,8 +2,8 @@ import { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
 import { Maximize2, ArrowLeft, Plus, Trash2, Download, UserPlus, Pencil, Settings, ChevronUp, ChevronDown, GripVertical, MessageCircle, Check, Loader, Truck, Printer, Eye, EyeOff, QrCode } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import html2canvas from '../utils/invoiceCanvas';
-import { saveBill, saveProduct, deleteBill, applyStockChanges, getNextInvoiceNumber, typedNumberInSeries, raiseInvoiceCounter, getTermsTemplates, getDefaultTermsId, setDefaultTermsId, getLastTermsPreset, setLastTermsPreset, saveTermsTemplate, getAllClients, saveClient, getProfile, getAllProducts, getInvoiceDisplayOptions, saveInvoiceDisplayOptions, patchInvoiceDefaults, getAllProfiles, getRegionMode, saveRecurring, getAllRecurring, getAllBills, getEnabledModules, getBusinessType, activePriceLevels, saveReceipt, deleteReceipt, reserveReceiptNo, getAllReceipts } from '../store';
-import { trackedStock, clientPaperPrefs, clientPaperOptions, INVOICE_TYPES, isModuleEnabled, businessKeyOf, GST_DOC_NUMBER, COUNTRIES, deliveryChargeLine, stockEffect, appliedStock, stockDelta, generateEWayBillJSON, formatCurrency, getCountryConfig, getStatesForCountry, getAllUnits, addCustomUnit, removeCustomUnit, getCountriesForRegion, TDS_SECTIONS, TCS_SECTIONS, REMOVED_TCS_SECTIONS, TDS_SECTIONS_2025, TCS_SECTIONS_2025, tdsSectionsFor, tcsSectionsFor, movedSection, sectionOptionLabel, TERMS_PRESETS, getActiveAccounts, getDefaultAccount, getAccountById, getDefaultUnitForMode, filterUnitsByMode, PAPER_SIZES, getPaperSize, computeInvoiceTotals, GST_SPLIT_EXACT, clientYearToDate, htmlHasText, ORDER_DETAIL_FIELDS, customFieldsOf, invoiceOptionOn, DEFAULT_DECLARATION, decodeGstin, safePageBoundaries, localToday, toLocalIsoDate, parseLocalDate, paymentStatusFor, getStateCode, SALES_INVOICE_TYPES, spreadBillDiscount, amountDue, withReceivedNow, receivedNowPayment } from '../utils';
+import { saveBill, saveProduct, deleteBill, applyStockChanges, getNextInvoiceNumber, typedNumberInSeries, raiseInvoiceCounter, getTermsTemplates, getDefaultTermsId, setDefaultTermsId, getLastTermsPreset, setLastTermsPreset, saveTermsTemplate, getAllClients, saveClient, getProfile, getAllProducts, getInvoiceDisplayOptions, saveInvoiceDisplayOptions, patchInvoiceDefaults, getAllProfiles, getRegionMode, saveRecurring, getAllRecurring, getAllBills, getEnabledModules, getBusinessType, activePriceLevels, saveReceipt, deleteReceipt, reserveReceiptNo, getAllReceipts, getAllInquiries } from '../store';
+import { trackedStock, clientPaperPrefs, clientPaperOptions, INVOICE_TYPES, isModuleEnabled, businessKeyOf, GST_DOC_NUMBER, COUNTRIES, deliveryChargeLine, stockEffect, appliedStock, stockDelta, generateEWayBillJSON, formatCurrency, getCountryConfig, getStatesForCountry, getAllUnits, addCustomUnit, removeCustomUnit, getCountriesForRegion, TDS_SECTIONS, TCS_SECTIONS, REMOVED_TCS_SECTIONS, TDS_SECTIONS_2025, TCS_SECTIONS_2025, tdsSectionsFor, tcsSectionsFor, movedSection, sectionOptionLabel, TERMS_PRESETS, getActiveAccounts, getDefaultAccount, getAccountById, getDefaultUnitForMode, filterUnitsByMode, PAPER_SIZES, getPaperSize, computeInvoiceTotals, calculateLineItemTax, GST_SPLIT_EXACT, clientYearToDate, htmlHasText, ORDER_DETAIL_FIELDS, customFieldsOf, invoiceOptionOn, DEFAULT_DECLARATION, decodeGstin, safePageBoundaries, localToday, toLocalIsoDate, parseLocalDate, paymentStatusFor, getStateCode, SALES_INVOICE_TYPES, spreadBillDiscount, amountDue, withReceivedNow, receivedNowPayment } from '../utils';
 import { receiptForPayment, withNextReceiptNo } from '../utils/bankMatch';
 import { PAID_MODES, lastPaidMode, rememberPaidMode } from './askPaidMode';
 import { getPrintSettings, savePrintSettings } from '../utils/printSettings';
@@ -37,6 +37,7 @@ import InvoicePanelSettings from './InvoicePanelSettings';
 import InvoicePreview from './InvoicePreview';
 import ScanBarcodeBox from './ScanBarcodeBox';
 import { addScannedLine, findByBarcode } from '../utils/barcode';
+import { findProductByMaterialId, materialIdForProduct } from '../utils/materialId';
 import { hasAltUnit, lineInUnit } from '../utils/stock';
 import { lineFactor } from '../utils';
 import { suggestGstRate, autoFillRate, rateText } from '../utils/hsnRates';
@@ -63,6 +64,7 @@ import SaveLineProduct from './SaveLineProduct';
 import { lastBilledRate, lineStock, hsnSuggestions } from '../utils/lineHints';
 import { useInvoiceCards, InvoiceCard, useLineDrag } from './InvoiceCards';
 import { placeAt } from '../utils/invoiceCards';
+import { estimateQuotationMargin, quotationLinesFromInquiry } from '../utils/inquiries';
 
 // Load draft from sessionStorage
 function loadDraft() {
@@ -293,6 +295,7 @@ function SuggestingInput({ item, suggestions, onFieldChange, onSelectProduct, on
                 {/* v1.10.86 (#219) - MRP and stock too, so similar names are told apart. */}
                 {[
                   p.hsn && `HSN: ${p.hsn}`,
+                  materialIdForProduct(p),
                   p.rate && formatCurrency(p.rate, currency || 'INR'),
                   Number(p.mrp) > 0 && `MRP ${formatCurrency(p.mrp, currency || 'INR')}`,
                 ].filter(Boolean).join(' · ')}
@@ -445,7 +448,7 @@ function RftFields({ item, sizeLines, onRftChange, clampNonNeg }) {
 // v1.10.88 (#239) - the list lives in utils/returns.js (imported above), shared with the Return window.
 
 const LineItem = memo(function LineItem({
-  item, invoiceOptions, showGST, taxLabel,
+  item, invoiceOptions, showGST, taxLabel, internalPurchaseRate, taxInclusive, showPurchaseMargin,
   units, countryTaxRates, filterUnitsByMode, invoiceMode,
   currency, profileCountry, suggestions,
   onFieldChange, onSelectProduct, onSetProductSearch,
@@ -457,6 +460,13 @@ const LineItem = memo(function LineItem({
   const [discountOpen, setDiscountOpen] = useState(false);
   const discountRef = useRef(null);
   const discountShown = invoiceOptions.showDiscount && (discountOpen || anyDiscount || !!invoiceOptions.discountOnEveryLine);
+  const marginEstimate = internalPurchaseRate && showPurchaseMargin && Number(item.rate) > 0
+    ? estimateQuotationMargin(
+      internalPurchaseRate.rate,
+      calculateLineItemTax(item, showGST && taxInclusive).afterDiscount,
+      item.quantity
+    )
+    : null;
   // v1.10.88 - a blank HSN: up to 3 codes whose description matches the item name (click to fill).
   const hsnHints = useMemo(() => (invoiceOptions.showHSN && !String(item.hsn || '').trim() && !item.isCharge ? hsnSuggestions(item.name) : []),
     [invoiceOptions.showHSN, item.hsn, item.name, item.isCharge]);
@@ -527,6 +537,21 @@ const LineItem = memo(function LineItem({
             currency={currency}
           />
         </div>
+        {internalPurchaseRate != null && (
+          <small style={{ display: 'block', marginTop: 2, fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+            Purchase rate{internalPurchaseRate.source === 'vendor' ? ' (lowest vendor, excl. GST)' : ' (product list)'}: {formatCurrency(internalPurchaseRate.rate, currency || 'INR')}
+          </small>
+        )}
+        {marginEstimate && (
+          <small
+            title="Estimated from the selling value before GST, less the purchase rate times quantity."
+            style={{ display: 'block', marginTop: 2, fontSize: '0.7rem', color: marginEstimate.profit >= 0 ? 'var(--success, #16a34a)' : 'var(--danger)' }}
+          >
+            Estimated profit: {formatCurrency(marginEstimate.profit, currency || 'INR')}
+            {Number(item.quantity) > 1 && <> total ({formatCurrency(marginEstimate.profitPerUnit, currency || 'INR')}/unit)</>}
+            {marginEstimate.margin !== null && <> · {marginEstimate.margin.toFixed(1)}% margin</>}
+          </small>
+        )}
         {/* v1.10.85 (#183) - a name that is not one of your products: say so, and offer to save it. */}
         {notInProducts && suggestions.length === 0 && (
           <div className="not-in-products" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
@@ -894,7 +919,7 @@ function fitSpacersToOnePage(container, pageWmm, pageHmm, ps) {
 
 const NO_ITEM_TEXT = Object.fromEntries(ITEM_TEXT_KEYS.map((k) => [k, '']));
 
-export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, editingBill }) {
+export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, editingBill, startInvoiceType = '', initialQuotationReference = '' }) {
   const draft = loadDraft();
   const [allProfiles, setAllProfiles] = useState([]);
   const [activeProfile, setActiveProfile] = useState(profileProp);
@@ -909,7 +934,10 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
   const typePicked = useRef(false); // the user picked a type on this invoice
   const salesOrdersOn = isModuleEnabled('salesOrders', getEnabledModules());
   const typeAllowed = (t) => t !== 'sales-order' || salesOrdersOn;
-  const [invoiceType, setInvoiceType] = useState(() => draft?.invoiceType || (blankNew ? startTypeFor(localStart, lastTypeAtOpen, typeAllowed) : 'tax-invoice'));
+  const [invoiceType, setInvoiceType] = useState(() => draft?.invoiceType || startInvoiceType || (blankNew ? startTypeFor(localStart, lastTypeAtOpen, typeAllowed) : 'tax-invoice'));
+  const [quotationReference, setQuotationReference] = useState(initialQuotationReference);
+  const [quotationLookupBusy, setQuotationLookupBusy] = useState(false);
+  const [quotationPurchaseRates, setQuotationPurchaseRates] = useState({});
   // email/phone/isSEZ must be part of initial state — otherwise the SEZ flag
   // set inside ClientModal is silently discarded on save, and reopening the
   // bill can never restore contact fields even if the saved client has them.
@@ -1399,7 +1427,7 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
         // v1.10.86 - a brand-new invoice starts as the server's Settings say
         // (this browser's copy, read when it opened, may be older: a phone).
         const serverStart = serverOpts[START_KEY] || {};
-        const startType = blankNew ? startTypeFor(serverStart, lastTypeAtOpen, typeAllowed) : invoiceType;
+        const startType = blankNew ? (startInvoiceType || startTypeFor(serverStart, lastTypeAtOpen, typeAllowed)) : invoiceType;
         const start = blankNew ? startOptionsPatch(serverOpts, startType, lastTypeAtOpen, getBusinessType()) : {};
         const merged = { ...DEFAULT_OPTIONS, ...serverOpts, ...start, ...draftOptions.current };
         // Each only while still as the invoice opened (the answer can come
@@ -1437,7 +1465,7 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
         else setClient((prev) => ({ ...prev, name: want.name })); // a name billed before but not saved as a client
       }).catch(() => {});
     });
-  }, [editingBill]);
+  }, [editingBill, startInvoiceType]);
 
   // v1.10.37 — Debounced sessionStorage draft save. Previously the
   // effect ran on EVERY keystroke, stringifying the entire form (20+
@@ -2214,6 +2242,11 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
     };
     setItems(prev => prev.map(item => item.id === id ? change(item) : item));
     if (field === 'name') {
+      setQuotationPurchaseRates((previous) => {
+        const next = { ...previous };
+        delete next[id];
+        return next;
+      });
       setProductSearch({ itemId: id, query: value });
     }
   }, [products, clientLevel]);
@@ -2241,15 +2274,56 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
     // v1.10.88 (#229) - the batch that expires first (FEFO); its MRP if it has one.
     ...(batchRows ? (tracksBatches(product) ? lineWithBatch({}, pickBatch(batchRows.get(product.id))) : { batch: undefined, expiry: undefined }) : {}),
   });
+  const loadQuotationInquiry = async () => {
+    const reference = quotationReference.trim();
+    if (!reference || quotationLookupBusy) return;
+    setQuotationLookupBusy(true);
+    try {
+      const [inquiries, latestProducts] = await Promise.all([getAllInquiries(), getAllProducts()]);
+      const inquiry = (Array.isArray(inquiries) ? inquiries : []).find(
+        (entry) => String(entry.requisitionNumber || '').trim().toLowerCase() === reference.toLowerCase()
+      );
+      if (!inquiry) {
+        toast(`No inquiry found for requisition number ${reference}.`, 'error');
+        return;
+      }
+
+      const mapped = quotationLinesFromInquiry(inquiry, latestProducts, defaultTaxRate);
+      if (!mapped.items.length) {
+        toast(`Inquiry ${inquiry.requisitionNumber} has no usable items.`, 'error');
+        return;
+      }
+      setProducts(latestProducts);
+      setItems(mapped.items);
+      setQuotationPurchaseRates(mapped.purchaseRates);
+      toast(`Added ${mapped.items.length} item${mapped.items.length === 1 ? '' : 's'} from ${inquiry.requisitionNumber}. Enter the selling rates to finish the quotation.`, 'success');
+    } catch (err) {
+      toast(err?.message || 'Could not load the inquiry.', 'error');
+    } finally {
+      setQuotationLookupBusy(false);
+    }
+  };
   // v1.10.87 (#219) - a default discount must be seen: the Discount column comes on.
   const showDiscountFor = (product) => {
     if (lineDiscountFromProduct({}, product).discount) setInvoiceOptions(prev => (prev.showDiscount ? prev : { ...prev, showDiscount: true }));
   };
   const selectProduct = useCallback((itemId, product) => {
     setItems(prev => prev.map(item => item.id === itemId ? productLine(item, product) : item));
+    if (invoiceType === 'quotation') {
+      setQuotationPurchaseRates((previous) => {
+        const next = { ...previous };
+        const purchasePrice = Number(product.purchasePrice);
+        if (product.purchasePrice != null && product.purchasePrice !== ''
+          && Number.isFinite(purchasePrice) && purchasePrice >= 0) {
+          next[itemId] = { rate: purchasePrice, source: 'product' };
+        }
+        else delete next[itemId];
+        return next;
+      });
+    }
     setProductSearch({ itemId: null, query: '' });
     showDiscountFor(product);
-  }, [countryTaxRates, clientLevel, batchRows]);
+  }, [countryTaxRates, clientLevel, batchRows, invoiceType]);
   // v1.10.88 - "Only N left in batch X." under a sale or challan line that
   // takes more than its batch has (this bill counted back). Never blocks.
   const batchWarnings = useMemo(() => (batchRows && [...SALES_INVOICE_TYPES, 'delivery-challan'].includes(invoiceType)
@@ -2309,16 +2383,20 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
   const getProductSuggestions = useCallback((itemId) => {
     if (productSearch.itemId !== itemId || !productSearch.query.trim()) return [];
     const q = productSearch.query.toLowerCase();
+    const materialHit = findProductByMaterialId(products, productSearch.query);
     // #137 - the product whose barcode this is comes first (Enter picks it):
     // only with Barcodes on, and not when a product is called exactly that.
     const exactName = products.some(p => (p.name || '').trim().toLowerCase() === q.trim());
-    const hit = isModuleEnabled('barcodes', getEnabledModules()) && !exactName ? findByBarcode(products, productSearch.query) : null;
+    const barcodeHit = isModuleEnabled('barcodes', getEnabledModules()) && !exactName ? findByBarcode(products, productSearch.query) : null;
+    const hit = materialHit || barcodeHit;
     const list = products.filter(p => p !== hit && (
       p.name?.toLowerCase().includes(q) || p.hsn?.toLowerCase().includes(q)
+        || materialIdForProduct(p).toLowerCase().includes(q)
     ));
     // v1.10.85 (#182) - up to 50 in a scrolling list (it was the first 5, so
     // similar names could not be reached); names starting with what was typed first.
-    const starts = (p) => ((p.name || '').toLowerCase().startsWith(q) ? 0 : 1);
+    const starts = (p) => ((p.name || '').toLowerCase().startsWith(q)
+      || materialIdForProduct(p).toLowerCase().startsWith(q) ? 0 : 1);
     list.sort((a, b) => starts(a) - starts(b));
     // v1.10.88 (#244) - a kit shows how many its items' stock allows.
     return (hit ? [hit, ...list] : list).slice(0, 50).map(p => (isKit(p) ? { ...p, stock: kitAvailable(p, products) ?? undefined } : p));
@@ -5449,6 +5527,30 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
           if (cardId === 'items') return (
           <InvoiceCard key="items" id="items" cards={cards} title="Line Items" onSettings={() => openSettings('items')} summary={cardSummary.items}
             help={<HelpButton title="Line Items" doc="invoices#items" size={16} />}>
+            {invoiceType === 'quotation' && blankNew && !readOnlyDoc && (
+              <form
+                onSubmit={(event) => { event.preventDefault(); loadQuotationInquiry(); }}
+                style={{ display: 'flex', alignItems: 'flex-end', gap: '0.55rem', flexWrap: 'wrap', padding: '0.75rem', marginBottom: '0.8rem', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--bg)' }}
+              >
+                <div style={{ flex: '1 1 220px' }}>
+                  <label className="form-label" htmlFor="quotation-inquiry-reference">Load items from requisition number</label>
+                  <input
+                    id="quotation-inquiry-reference"
+                    className="form-input"
+                    value={quotationReference}
+                    onChange={(event) => setQuotationReference(event.target.value)}
+                    placeholder="e.g. 7381654321"
+                    autoComplete="off"
+                  />
+                </div>
+                <button type="submit" className="btn btn-secondary" disabled={quotationLookupBusy || !quotationReference.trim()}>
+                  {quotationLookupBusy ? 'Loading…' : 'Load Inquiry Items'}
+                </button>
+                <small style={{ flex: '1 1 100%', color: 'var(--text-muted)' }}>
+                  Item names and quantities are copied from the inquiry. Matching product costs are internal references only; enter the selling rate for each line.
+                </small>
+              </form>
+            )}
             {/* v1.10.86 - moved from the title row, which now opens and closes the card. */}
             {showGST && (taxInclusive || showsExtra('taxInclusive')) && (
               <div className="inv-items-opts">
@@ -5473,6 +5575,8 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
                 taxInclusive={taxInclusive}
                 showGST={showGST}
                 taxLabel={taxLabel}
+                internalPurchaseRate={invoiceType === 'quotation' ? quotationPurchaseRates[item.id] : null}
+                showPurchaseMargin={(invoiceOptions.currency || baseCurrency) === baseCurrency}
                 units={units}
                 countryTaxRates={countryTaxRates}
                 filterUnitsByMode={filterUnitsByMode}

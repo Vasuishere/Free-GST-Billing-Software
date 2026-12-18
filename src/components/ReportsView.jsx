@@ -21,6 +21,7 @@ import MonthItemExport from './MonthItemExport';
 import CashFlowReport from './CashFlowReport';
 import BalanceSheetReport from './BalanceSheetReport';
 import CheckBooks from './CheckBooks';
+import ActualProfitReport from './ActualProfitReport';
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -39,6 +40,7 @@ const ALL_INR = 'ALL_INR';
 const TAB_HELP = {
   overview: ['Overview', 'reports#overview'],
   pl: ['Profit & Loss', 'reports#profit-loss'],
+  actual: ['Actual Profit & Loss', 'reports#actual-profit-loss'],
   aging: ['Outstanding & Aging', 'reports#outstanding'],
   party: ['Party Outstanding', 'reports#party-outstanding'],
   clients: ['Client Analytics', 'reports#clients'],
@@ -256,6 +258,10 @@ export default function ReportsView({ onOpenView } = {}) {
           onClick={() => setActiveTab('pl')} title="Show profit and loss for the period">
           <BarChart3 size={16} /> Profit & Loss
         </button>
+        <button className={`btn ${activeTab === 'actual' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveTab('actual')} title="Show actual profit by invoice item, linked to purchase bills and recorded payments">
+          <Wallet size={16} /> Actual Profit &amp; Loss
+        </button>
         <button className={`btn ${activeTab === 'aging' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveTab('aging')} title="Show unpaid invoices and how long they are overdue">
           <Clock size={16} /> Outstanding & Aging
@@ -338,7 +344,7 @@ export default function ReportsView({ onOpenView } = {}) {
                   </div>
                 </>
               )}
-              {allCurrencies.length > 1 && (
+              {allCurrencies.length > 1 && activeTab !== 'actual' && (
                 <div className="form-group" style={{ margin: 0 }}>
                   <label className="form-label">Currency</label>
                   <select className="form-input" value={currencyFilter} onChange={e => setCurrencyFilter(e.target.value)}>
@@ -489,6 +495,10 @@ export default function ReportsView({ onOpenView } = {}) {
       {activeTab === 'overview' && (
         <ReportsOverview bills={bills} expenses={expenses} purchases={purchases} products={products} profile={ownerProfile}
           onOpenView={onOpenView} onOpenTab={setActiveTab} />
+      )}
+
+      {activeTab === 'actual' && (
+        <ActualProfitReport bills={bills} expenses={expenses} purchases={purchases} profile={ownerProfile} periodRange={periodRange} />
       )}
 
       {activeTab === 'party' && <PartyOutstandingReport bills={bills} businessName={businessName} />}

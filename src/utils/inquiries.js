@@ -32,6 +32,58 @@ export const appendInquiryItem = (inquiry, item, updatedAt) => ({
   updatedAt,
 });
 
+export const quotationLinesFromInquiry = (inquiry, products, defaultTaxRate) => {
+  const productsByName = new Map(
+    (Array.isArray(products) ? products : [])
+      .filter((product) => String(product?.name || '').trim())
+      .map((product) => [String(product.name).trim().toLowerCase(), product])
+  );
+  const purchaseRates = {};
+  const items = (Array.isArray(inquiry?.items) ? inquiry.items : [])
+    .filter((item) => item && typeof item === 'object' && String(item.itemName || '').trim())
+    .map((item, index) => {
+      const product = productsByName.get(String(item.itemName).trim().toLowerCase());
+      const id = String(item.id || `quotation_item_${Date.now()}_${index}`);
+      const lowestVendorRate = lowestVendorRateForItem(inquiry.vendorQuotes, item.id);
+      const purchasePrice = Number(product?.purchasePrice);
+      if (lowestVendorRate !== null) {
+        purchaseRates[id] = { rate: lowestVendorRate, source: 'vendor' };
+      } else if (product && product.purchasePrice !== '' && product.purchasePrice != null
+        && Number.isFinite(purchasePrice) && purchasePrice >= 0) {
+        purchaseRates[id] = { rate: purchasePrice, source: 'product' };
+      }
+      return {
+        id,
+        name: String(item.itemName).trim(),
+        hsn: product?.hsn || '',
+        quantity: Number(item.quantity) || 1,
+        unit: String(item.unit || product?.unit || 'Nos'),
+        rate: '',
+        discount: 0,
+        taxPercent: product?.taxPercent ?? defaultTaxRate,
+        cessPercent: 0,
+        ...(product ? { productId: product.id, gstTreatment: product.gstTreatment || '' } : {}),
+      };
+    });
+  return { items, purchaseRates };
+};
+
+export const estimateQuotationMargin = (purchaseRate, sellingValue, quantity) => {
+  const costPerUnit = Number(purchaseRate);
+  const saleValue = Number(sellingValue);
+  const qty = Number(quantity);
+  if (!Number.isFinite(costPerUnit) || costPerUnit < 0
+    || !Number.isFinite(saleValue) || saleValue < 0
+    || !Number.isFinite(qty) || qty <= 0) return null;
+
+  const profit = saleValue - costPerUnit * qty;
+  return {
+    profit,
+    profitPerUnit: profit / qty,
+    margin: saleValue > 0 ? profit / saleValue * 100 : null,
+  };
+};
+
 export const upsertVendorQuote = (inquiry, vendorName, items, updatedAt) => {
   const name = String(vendorName || '').trim();
   if (!name) throw new Error('Vendor name is required');

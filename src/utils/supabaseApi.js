@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 import { importBackupIntoSupabase } from './supabaseBackupImport';
+import { isMaterialId, materialIdNumber, MATERIAL_ID_MAX, MATERIAL_ID_MIN } from './materialId';
 
 const DEFAULT_COMPANY_ID = '00000000-0000-0000-0000-000000000001';
 let cachedCompanyId = null;
@@ -183,6 +184,22 @@ export async function supabaseApiFetch(url, options = {}) {
   const companyId = await ensureActiveCompanyId();
   const userId = null;
 
+  if (parts[0] === 'products' && parts[2] === 'material-id' && method === 'POST') {
+    const { data: existing, error } = await supabase
+      .from('products')
+      .select('id, data')
+      .eq('company_id', companyId);
+    if (error) throw new Error(error.message);
+    const currentMax = (existing || []).reduce((max, row) => Math.max(max, materialIdNumber(row.data?.materialId)), MATERIAL_ID_MIN - 1);
+    const { data: materialId, error: repairError } = await supabase.rpc('repair_product_material_id', {
+      p_company_id: companyId,
+      p_product_id: decodeURIComponent(parts[1]),
+      p_after: currentMax,
+    });
+    if (repairError) throw new Error(repairError.message);
+    return { success: true, id: decodeURIComponent(parts[1]), materialId: String(materialId) };
+  }
+
   if (parts[0] === 'import' && method === 'POST') {
     return importBackupIntoSupabase(supabase, companyId, userId, body, toRow);
   }
@@ -308,6 +325,54 @@ export async function supabaseApiFetch(url, options = {}) {
     }
     if (method === 'POST') {
       const item = { ...(body || {}) };
+      if (col === 'products' && !item.id) item.id = `pro_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      if (col === 'products') {
+        const { data: existing, error: existingError } = await supabase
+          .from('products')
+          .select('id, data')
+          .eq('company_id', companyId);
+        if (existingError) throw new Error(existingError.message);
+        const sameProduct = (existing || []).find((row) => row.id === item.id);
+        const currentMax = (existing || []).reduce((max, row) => Math.max(max, materialIdNumber(row.data?.materialId)), MATERIAL_ID_MIN - 1);
+        const submittedMaterialId = String(item.materialId || '').trim();
+        const previousMaterialId = String(sameProduct?.data?.materialId || '').trim();
+        const previousIsUnowned = isMaterialId(previousMaterialId)
+          && !(existing || []).some((row) => row.id !== item.id && materialIdNumber(row.data?.materialId) === materialIdNumber(previousMaterialId));
+        const materialId = isMaterialId(submittedMaterialId)
+          ? submittedMaterialId
+          : previousIsUnowned ? previousMaterialId : '';
+        if (!isMaterialId(materialId)) {
+          const { data: nextId, error: counterError } = await supabase.rpc('next_material_id', {
+            p_company_id: companyId,
+            p_after: currentMax,
+          });
+          if (counterError) throw new Error(counterError.message);
+          if (Number(nextId) > MATERIAL_ID_MAX) throw new Error('No unused 6-digit Material IDs remain');
+          item.materialId = String(nextId);
+        } else {
+          const number = materialIdNumber(materialId);
+          const duplicate = (existing || []).find((row) => row.id !== item.id && materialIdNumber(row.data?.materialId) === number);
+          if (duplicate) throw new Error(`Material ID ${materialId} is already used by another product`);
+          if (sameProduct && isMaterialId(sameProduct.data?.materialId)
+            && String(sameProduct.data.materialId).trim() !== materialId) {
+            throw new Error('A product Material ID cannot be changed');
+          }
+          const { data: counter, error: counterReadError } = await supabase
+            .from('material_id_counters')
+            .select('last_value')
+            .eq('company_id', companyId)
+            .maybeSingle();
+          if (counterReadError) throw new Error(counterReadError.message);
+          const highWater = Math.max(Number(counter?.last_value) || MATERIAL_ID_MIN - 1, currentMax);
+          if (!sameProduct && number <= highWater) throw new Error(`Material ID ${materialId} has already been used`);
+          const { error: raiseError } = await supabase.rpc('raise_material_id_counter', {
+            p_company_id: companyId,
+            p_value: number,
+          });
+          if (raiseError) throw new Error(raiseError.message);
+          item.materialId = materialId;
+        }
+      }
       if (col === 'vendors' && item.id) {
         const { data: existing } = await supabase
           .from('vendors')
@@ -328,6 +393,7 @@ export async function supabaseApiFetch(url, options = {}) {
       const { error } = await supabase.from(tbl).upsert(row, { onConflict: 'company_id,id' });
       if (error) throw new Error(error.message);
       if (col === 'vendors') return { success: true, id: row.id, vendor: sanitiseVendor(row.data) };
+      if (col === 'products') return { success: true, id: row.id, materialId: row.data.materialId };
       return { success: true, id: row.id };
     }
     if (method === 'DELETE' && parts[1]) {

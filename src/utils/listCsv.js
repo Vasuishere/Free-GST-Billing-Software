@@ -9,9 +9,11 @@ import { rowsToRecords, toNum, percentPart, norm } from './bulkCsv.js';
 import { barcodeProblem, normaliseBarcode } from './barcode.js';
 import { normaliseCategory, CATEGORY_LEVELS } from './stock.js';
 import { levelCsvFields, levelCsvHeaders, levelPricesFromRecord, parseDiscountCell } from './priceLevels.js';
+import { isMaterialId, materialIdForProduct } from './materialId.js';
 
 const PRODUCT_FIELDS = {
   name: ['name', 'product', 'product name', 'item', 'item name'],
+  materialId: ['material id', 'material code'],
   type: ['type', 'kind', 'goods or service', 'goods/service'],
   hsn: ['hsn', 'hsn code', 'sac', 'sac code', 'hsn/sac'],
   unit: ['unit'],
@@ -100,7 +102,9 @@ export function productsCsvToList(text, existing = [], levels = [], { barcodes =
   if (stray.length) ({ records } = rowsToRecords(text, { ...fields, ...Object.fromEntries(stray.map((h, i) => [`stray${i}`, [h]])) }));
   const key = (n) => String(n || '').trim().toLowerCase();
   const saved = new Map((existing || []).map((p) => [key(p.name), p]));
+  const savedMaterialIds = new Map((existing || []).map((p) => [key(materialIdForProduct(p)), p.id]));
   const seen = new Set();
+  const seenMaterialIds = new Set();
   const out = { products: [], updates: [], skipped: 0, errors: [] };
   // #137 - barcodes already taken: saved products, then rows added from this file.
   const codes = (existing || []).filter((p) => p.barcode).map((p) => ({ id: p.id, name: p.name, barcode: p.barcode }));
@@ -121,9 +125,24 @@ export function productsCsvToList(text, existing = [], levels = [], { barcodes =
     const strayCol = stray.find((h, i) => String(r[`stray${i}`] ?? '').trim());
     if (strayCol) { out.errors.push(`Row ${r._line} (${name}): "${strayCol}" is not one of your price levels (${levelCsvHeaders(levels).join(', ')}, or Level 1 price...)`); continue; }
     if (seen.has(key(name))) { out.skipped++; continue; }
+    const old = saved.get(key(name));
+    const materialId = String(r.materialId || '').trim();
+    const materialKey = key(materialId);
+    if (materialId && !isMaterialId(materialId)) {
+      out.errors.push(`Row ${r._line} (${name}): Material ID must be a 6-digit number`);
+      continue;
+    }
+    const materialOwner = materialId ? savedMaterialIds.get(materialKey) : undefined;
+    if (materialId && (seenMaterialIds.has(materialKey) || (materialOwner && materialOwner !== old?.id))) {
+      out.errors.push(`Row ${r._line} (${name}): Material ID ${materialId} is already used by another product`);
+      continue;
+    }
+    if (old && materialId && materialIdForProduct(old).toLowerCase() !== materialKey) {
+      out.errors.push(`Row ${r._line} (${name}): Material ID cannot be changed for an existing product`);
+      continue;
+    }
     // A barcode is used only for a new product, or a saved one without one;
     // one that another product has (saved, or higher up in the file) is refused.
-    const old = saved.get(key(name));
     const code = barcodes ? normaliseBarcode(r.barcode) : '';
     // Excel shows a long number code as 8.90123E+12 and saves it so: the digits are lost.
     if (/^\d+(\.\d+)?e\+\d+$/i.test(code)) {
@@ -136,6 +155,7 @@ export function productsCsvToList(text, existing = [], levels = [], { barcodes =
       if (problem) { out.errors.push(`Row ${r._line} (${name}): ${problem}`); continue; }
       codes.push({ id: ownId, name, barcode: code });
     }
+    if (materialId) seenMaterialIds.add(materialKey);
     seen.add(key(name));
     // Our product prices are before tax: take the tax out of an inclusive one.
     // v1.10.85 - the level prices too.
@@ -145,6 +165,7 @@ export function productsCsvToList(text, existing = [], levels = [], { barcodes =
     const levelPrices = Object.fromEntries(Object.entries(lv.prices).map(([id, v]) => [id, exTax(v)]));
     const product = {
       name,
+      ...(materialId ? { materialId } : {}),
       ...(service ? { kind: 'service' } : {}),
       hsn: r.hsn || '',
       purchasePrice: nums.purchasePrice,

@@ -4,7 +4,7 @@
 //
 // Run: `node scripts/fx-test.mjs`
 
-import { computeInvoiceTotals, splitLineTax, filterUnitsByMode, BUILTIN_UNITS, formatExchangeRateLine } from '../src/utils.js';
+import { amountDue, computeInvoiceTotals, splitLineTax, filterUnitsByMode, BUILTIN_UNITS, formatExchangeRateLine } from '../src/utils.js';
 import { billCurrency, billRate, billInInr, billsInInr, currencyForClient, isForeignClient, baseCurrencyOf, toBase, currencyCountryMismatch } from '../src/utils/fx.js';
 import { invoiceDefaultsForType } from '../src/utils/businessTypes.js';
 import { zeroRatedTotals, withoutZeroRated } from '../src/utils/lut.js';
@@ -56,6 +56,31 @@ console.log('\n[FX] An invoice in rupees');
   eq([bills.length, missing.length], [2, 1], 'billsInInr lists the one without a rate');
   const pct = billInInr({ ...b, data: { ...b.data, items: [{ ...items[0], discount: 10, discountType: 'percent' }] } });
   eq(pct.data.items[0].discount, 10, 'A percent discount is not converted');
+  const paidInvoice = billInInr({
+    currency: 'USD',
+    totalAmount: 100,
+    paidAmount: 100,
+    data: {
+      items: [{ quantity: 1, rate: 100 }],
+      payments: [{ amount: 100, date: '2026-12-01' }],
+      totals: { taxableAmount: 100, lines: [{ taxable: 100, total: 100 }] },
+      invoiceOptions: { currency: 'USD', exchangeRate: 80 },
+    },
+  });
+  eq([
+    paidInvoice.totalAmount,
+    paidInvoice.data.totals.lines[0].total,
+    paidInvoice.data.items[0].rate,
+    paidInvoice.data.payments[0].amount,
+    amountDue(paidInvoice) - paidInvoice.data.payments[0].amount,
+  ], [8000, 8000, 8000, 8000, 0], 'A fully paid USD 100 bill converts sales and nested receipts to ₹8,000');
+  const fallbackItems = billInInr({
+    currency: 'USD',
+    totalAmount: 100,
+    items: [{ quantity: 1, rate: 100 }],
+    data: { invoiceOptions: { currency: 'USD', exchangeRate: 80 } },
+  });
+  eq(fallbackItems.items[0].rate, 8000, 'Legacy top-level item rates convert too');
 }
 
 console.log('\n[FX] Currency for a client');

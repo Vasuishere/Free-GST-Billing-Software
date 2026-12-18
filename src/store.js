@@ -15,6 +15,7 @@ import { BIZ_MARK, copyKey, isBizCopy, liveBusiness } from './utils/bizKeys';
 import { isBrowserMode, browserApiFetch } from './utils/browserApi';
 import { isSupabaseMode } from './utils/supabaseClient';
 import { supabaseApiFetch } from './utils/supabaseApi';
+import { isMaterialId, materialIdForProduct } from './utils/materialId';
 
 const API = '/api';
 
@@ -131,6 +132,19 @@ export const getNumberSeriesMap = async () => {
 export const saveNumberSeriesMap = (map) => apiFetch(`${API}/meta/invoiceNumberSeries`, {
   method: 'POST', body: JSON.stringify({ value: map || {} }),
 });
+
+export const getActualProfitMappings = async () => {
+  const { value } = await apiFetch(`${API}/meta/actualProfitMappings`);
+  return value && typeof value === 'object' ? value : { invoices: {}, lines: {} };
+};
+let actualProfitMappingsSaveQueue = Promise.resolve();
+export const saveActualProfitMappings = (mappings) => {
+  const save = actualProfitMappingsSaveQueue.then(() => apiFetch(`${API}/meta/actualProfitMappings`, {
+    method: 'POST', body: JSON.stringify({ value: mappings || { invoices: {}, lines: {} } }),
+  }));
+  actualProfitMappingsSaveQueue = save.catch(() => {});
+  return save;
+};
 // A business saved under a new GSTIN or name keeps its own series (#95).
 export const renameNumberSeries = (from, to) => apiFetch(`${API}/number-series/rename`, {
   method: 'POST', body: JSON.stringify({ from, to }),
@@ -541,13 +555,41 @@ export const deleteTermsTemplate = async (id) => {
 };
 
 // ---- Products / Inventory ----
+let productMaterialIdMigration = null;
+
 export const getAllProducts = async () => {
+  const products = await apiFetch(`${API}/products`);
+  if (!Array.isArray(products)) return products;
+  const claimed = new Set();
+  const needsMigration = products.some((product) => {
+    const materialId = materialIdForProduct(product);
+    if (!isMaterialId(materialId) || claimed.has(materialId)) return true;
+    claimed.add(materialId);
+    return false;
+  });
+  if (!needsMigration) return products;
+  if (!productMaterialIdMigration) {
+    productMaterialIdMigration = (async () => {
+      const seen = new Set();
+      for (const product of products) {
+        const materialId = materialIdForProduct(product);
+        if (materialId && !seen.has(materialId)) {
+          seen.add(materialId);
+          continue;
+        }
+        const saved = await apiFetch(`${API}/products/${encodeURIComponent(product.id)}/material-id`, { method: 'POST' });
+        seen.add(saved.materialId);
+      }
+    })().finally(() => { productMaterialIdMigration = null; });
+  }
+  await productMaterialIdMigration;
   return apiFetch(`${API}/products`);
 };
 
 export const saveProduct = async (product) => {
   const res = await apiFetch(`${API}/products`, { method: 'POST', body: JSON.stringify(product) });
   if (res.id) product.id = res.id;
+  product.materialId = res.materialId || materialIdForProduct(product);
   return product;
 };
 

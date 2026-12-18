@@ -10,6 +10,7 @@ import { Upload, Download, X } from 'lucide-react';
 import { toast } from './Toast';
 import HelpButton from './HelpButton';
 import { fileToSheets, bestSheet } from '../utils/importFile';
+import { isMaterialId, materialIdNumber } from '../utils/materialId';
 
 const download = (text, name) => {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8;' }));
@@ -43,7 +44,15 @@ export default function CsvListImport({ what, sample, sampleName, doc, intro, pa
     setBusy(true);
     let saved = 0;
     try {
-      for (const item of [...plan.list, ...plan.updates]) { await save(item); saved += 1; }
+      const items = [...plan.list, ...plan.updates];
+      if (what === 'products') {
+        items.sort((a, b) => {
+          const aId = isMaterialId(a.materialId) ? materialIdNumber(a.materialId) : Number.POSITIVE_INFINITY;
+          const bId = isMaterialId(b.materialId) ? materialIdNumber(b.materialId) : Number.POSITIVE_INFINITY;
+          return aId - bId;
+        });
+      }
+      for (const item of items) { await save(item); saved += 1; }
       const added = saved - plan.updates.length;
       toast([`Imported ${added} ${what}`, plan.updates.length && `filled in details on ${plan.updates.length} already saved`,
         plan.skipped && `skipped ${plan.skipped} already in your list`].filter(Boolean).join(', '), 'success');

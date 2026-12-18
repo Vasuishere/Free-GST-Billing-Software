@@ -17,6 +17,9 @@ import { releaseChallansPlan, reabsorbChallansPlan, orderStatus } from '../src/u
 import { ownPrefixProblem, prefixClashWarning, belongsToProfile } from '../src/utils.js';
 import { purchaseCsvToRecords, salesCsvToBills, emptyImportMessage } from '../src/utils/bulkCsv.js';
 import { productKey, findLineProduct, purchaseStockPlan, purchaseStockReversal, lineProductHint } from '../src/utils/purchaseStock.js';
+import { findProductByMaterialId, materialIdForProduct } from '../src/utils/materialId.js';
+import { capitalCostForOrder, isoDateAfterDays, supplierPaymentDate } from '../src/utils/actualProfit.js';
+import { browserApiFetch } from '../src/utils/browserApi.js';
 
 let passed = 0, failed = 0;
 function eq(actual, expected, label) {
@@ -25,6 +28,102 @@ function eq(actual, expected, label) {
   else { failed++; console.log(`  ✗ ${label}\n     expected: ${e}\n     actual:   ${a}`); }
 }
 const r2 = (n) => Math.round(n * 100) / 100;
+
+console.log('\nActual profit capital cost');
+{
+  const today = new Date(2026, 11, 19);
+  eq(isoDateAfterDays('2026-09-01', 10), '2026-09-11', 'Supplier credit terms set the expected bill due date');
+  eq(supplierPaymentDate({ purchaseDate: '2026-09-01', termsDays: 10 }), '2026-09-11', 'Terms date is used when no supplier payment is recorded');
+  eq(supplierPaymentDate({ purchaseDate: '2026-09-01', paymentDates: ['2026-09-12', '2026-09-10'], termsDays: 10 }), '2026-09-10', 'First actual supplier payment takes precedence over terms');
+  eq(supplierPaymentDate({ purchaseDate: '2026-09-01', dueDate: '2026-09-15', termsDays: 10 }), '2026-09-15', 'Bill-specific due date takes precedence over supplier defaults');
+  eq(supplierPaymentDate({ purchaseDate: '2026-09-01' }), '', 'Unknown supplier terms leave the payment date blank');
+  eq(capitalCostForOrder({
+    purchaseCost: 19860, vendorPaymentDate: '2026-09-30', clientFinalReceiptDate: '', today,
+  }), { capitalCost: 522.35, capitalHoldDays: 80 }, '12% annual capital cost matches the 80-day sample');
+  eq(capitalCostForOrder({
+    purchaseCost: 4860, vendorPaymentDate: '2026-11-02', clientFinalReceiptDate: '2026-10-03', today,
+  }), { capitalCost: 0, capitalHoldDays: 0 }, 'Customer cash received before supplier payment carries no capital cost');
+  eq(capitalCostForOrder({
+    purchaseCost: 1000, vendorPaymentDate: '2026-09-11', clientFinalReceiptDate: '2026-10-01',
+    today: new Date(2026, 9, 1),
+  }), { capitalCost: 6.58, capitalHoldDays: 20 }, '10-day supplier terms against a 30-day client payment tie up capital for 20 days');
+  eq(capitalCostForOrder({
+    purchaseCost: 1000, vendorPaymentDate: '', clientFinalReceiptDate: '',
+    today: new Date(2026, 9, 1),
+  }), { capitalCost: '', capitalHoldDays: '' }, 'A blank supplier payment date leaves hold days blank');
+  eq(capitalCostForOrder({
+    purchaseCost: 1000, vendorPaymentDate: '2026-09-01', clientFinalReceiptDate: '',
+    today: new Date(2026, 9, 1),
+  }), { capitalCost: 9.86, capitalHoldDays: 30 }, 'Unreceived client balance accrues through today');
+}
+
+console.log('\nMaterial IDs in browser storage');
+{
+  const savedStorage = globalThis.localStorage;
+  const storage = new Map();
+  storage.set('fgsb_browser_v1:meta', JSON.stringify({ counter_materialId: 100000000001 }));
+  globalThis.localStorage = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  };
+  try {
+    const response = await browserApiFetch('/api/products', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Material ID test product' }),
+    });
+    const product = (await browserApiFetch('/api/products')).find((p) => p.id === response.id);
+    eq(product.materialId, '100000', 'Browser storage recovers from a previous 12-digit counter');
+    const second = await browserApiFetch('/api/products', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Second material ID test product' }),
+    });
+    eq(second.materialId, '100001', 'Browser storage generates the next 6-digit Material ID');
+    await browserApiFetch(`/api/products/${second.id}`, { method: 'DELETE' });
+    const third = await browserApiFetch('/api/products', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Third material ID test product' }),
+    });
+    eq(third.materialId, '100002', 'Deleting a product does not release its Material ID');
+    await browserApiFetch('/api/products', {
+      method: 'POST',
+      body: JSON.stringify({ id: 'existing-id', name: 'Existing ID product', materialId: '100010', stock: 7 }),
+    });
+    const savedWithoutId = await browserApiFetch('/api/products', {
+      method: 'POST',
+      body: JSON.stringify({ id: 'existing-id', name: 'Existing ID product', stock: 8 }),
+    });
+    eq(savedWithoutId.materialId, '100010', 'Omitting an existing valid Material ID preserves it');
+    let changed = false;
+    try {
+      await browserApiFetch('/api/products', {
+        method: 'POST',
+        body: JSON.stringify({ id: 'existing-id', name: 'Existing ID product', materialId: '100011' }),
+      });
+    } catch {
+      changed = true;
+    }
+    eq(changed, true, 'An existing product cannot change its valid Material ID');
+    const migrationProducts = JSON.parse(storage.get('fgsb_browser_v1:col:products'));
+    migrationProducts.push({ id: 'migration', name: 'Migration product', materialId: '', stock: 42 });
+    storage.set('fgsb_browser_v1:col:products', JSON.stringify(migrationProducts));
+    const migrated = await browserApiFetch('/api/products/migration/material-id', { method: 'POST' });
+    const afterMigration = (await browserApiFetch('/api/products')).find((product) => product.id === 'migration');
+    eq([migrated.materialId, afterMigration.stock], ['100011', 42], 'Material ID migration preserves the current product data');
+    let reused = false;
+    try {
+      await browserApiFetch('/api/products', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Reused material ID test product', materialId: second.materialId }),
+      });
+    } catch {
+      reused = true;
+    }
+    eq(reused, true, 'An already issued Material ID cannot be assigned again');
+  } finally {
+    if (savedStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = savedStorage;
+  }
+}
 
 const bill = {
   id: 'pur_1', invoiceNumber: 'DCP/118', date: '2026-11-02', supplierName: 'DiceCodes Paper Mart', interstate: false,
@@ -90,6 +189,20 @@ console.log('\n[review 5] A bill sent back in full owes nothing (round-off too)'
 
 console.log('\n[review 6] Products found by id, and lines with no product');
 {
+  const product = { id: 'p_material', name: 'Copper Cable', materialId: '100042' };
+  const materialId = materialIdForProduct(product);
+  eq(materialId, '100042', 'A product keeps its 6-digit Material ID');
+  eq(findProductByMaterialId([product], '100042')?.id, product.id, 'Material ID lookup finds its product');
+  eq(findLineProduct([product], { name: materialId })?.id, product.id, 'Purchase lines link to a product by Material ID');
+  const barcodeProduct = { id: 'p_barcode', name: 'Scanned item', barcode: '100042' };
+  eq(findLineProduct([product, barcodeProduct], { name: '100042' })?.id, barcodeProduct.id,
+    'An explicit barcode match takes precedence over a Material ID collision');
+  const sameNameProducts = [
+    { id: 'p_one', name: 'Duplicate name' },
+    { id: 'p_two', name: 'Duplicate name' },
+  ];
+  eq(findLineProduct(sameNameProducts, { productId: 'p_two', name: 'Duplicate name' })?.id, 'p_two',
+    'An explicit productId wins when product names are duplicated');
   const withId = { ...bill, items: [{ ...bill.items[0], productId: 'p_x', name: 'Copier paper' }] };
   const dn = dnOf(withId, { 0: 2 });
   eq(dn.items[0].productId, 'p_x', 'The bill line\'s productId is kept');

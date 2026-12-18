@@ -7,7 +7,7 @@ export default [
 {
   slug: 'reports',
   title: 'Reports',
-  lead: 'Profit and loss, who owes you and for how long, party outstanding by month, your best clients, your best-selling products, closing stock with its value, TDS and TCS, and profit by branch or project. Every report prints and downloads as Excel or CSV.',
+  lead: 'Profit and loss, actual profit by invoice item, who owes you and for how long, party outstanding by month, your best clients, your best-selling products, closing stock with its value, TDS and TCS, and profit by branch or project. Every report prints and downloads as Excel or CSV.',
   body: `
 <section id="tabs">
 <h2>The report tabs</h2>
@@ -16,6 +16,7 @@ export default [
   <tr><th>Tab</th><th>What it answers</th><th>Period</th></tr>
   <tr><td>${ui('Overview')}</td><td>How is the business doing? Sales, money in and out, profit, GST, who owes you and what sells, on one page with charts.</td><td>The period you choose on the tab</td></tr>
   <tr><td>${ui('Profit & Loss')}</td><td>Did I make money? Sales minus expenses, without GST, and month by month.</td><td>The period you choose</td></tr>
+  <tr><td>${ui('Actual Profit & Loss')}</td><td>What each invoiced item actually earned after its linked purchase bill, freight, other expenses and 12% annual capital cost.</td><td>The period you choose</td></tr>
   <tr><td>${ui('Outstanding & Aging')}</td><td>Who owes me money today, on which invoice, and how late is it?</td><td>Every unpaid invoice, any date</td></tr>
   <tr><td>${ui('Party Outstanding')}</td><td>The same money owed, one row per party and one column per month, the way Tally shows it.</td><td>A financial or calendar year</td></tr>
   <tr><td>${ui('Client Analytics')}</td><td>Who are my best customers, and who pays slowest?</td><td>The period you choose</td></tr>
@@ -38,7 +39,7 @@ export default [
   <li><b>Subtracted:</b> credit notes (goods returned or a discount given after the sale) reduce the sales of the period they are dated in.</li>
   <li><b>Left out:</b> proforma invoices and estimates (a quote is not a sale), delivery challans (goods moved, not sold) and cancelled invoices.</li>
 </ul>
-<p>Purchase bills are not part of these reports, except <a href="#overview">Overview</a> and <a href="#cost-centres">By cost centre</a>; they are in <a href="income-tax.html#itr-summary">Income Tax, ITR Summary</a> and the <a href="purchases.html#export">purchase register</a>. Expenses are counted in Profit &amp; Loss and By cost centre.</p>
+<p>Purchase bills are not part of the standard <a href="#profit-loss">Profit &amp; Loss</a> statement. The <a href="#actual-profit-loss">Actual Profit &amp; Loss</a> tab uses the purchase bill you link to each sold item. Purchase bills are also in <a href="income-tax.html#itr-summary">Income Tax, ITR Summary</a> and the <a href="purchases.html#export">purchase register</a>. Expenses are counted in Profit &amp; Loss and By cost centre.</p>
 <p>Two exceptions to "this business only":</p>
 <ul>
   <li><b>Stock</b> covers every business, because products and stock are shared by all your businesses.</li>
@@ -49,7 +50,7 @@ export default [
 
 <section id="period">
 <h2>Choosing the period and currency</h2>
-<p>Profit &amp; Loss, Client Analytics, Product Performance and By cost centre share one period box at the top. Change it on one tab and the others follow. (Outstanding &amp; Aging, Party Outstanding and Stock have their own choices, described in their sections.)</p>
+<p>Profit &amp; Loss, Actual Profit &amp; Loss, Client Analytics, Product Performance and By cost centre share one period box at the top. Change it on one tab and the others follow. (Outstanding &amp; Aging, Party Outstanding and Stock have their own choices, described in their sections.)</p>
 <div class="table-wrap"><table>
   <tr><th>Box</th><th>What it does</th></tr>
   <tr><td><b>Filter By</b></td><td><b>Fiscal Year</b> (1 April to 31 March) or <b>Month / Year</b> (one calendar month).</td></tr>
@@ -60,6 +61,15 @@ export default [
 <p>The small ${ui('?')} at the end of this box opens this section.</p>
 <div class="note tip"><strong>Something wrong?</strong><p>A figure looks too small or is zero: check the period (a month you have not billed in shows nothing), the business at the top of the sidebar, and the currency. An invoice dated 31 March belongs to the financial year that ends that day, not the next one.</p></div>
 <p id="all-in-rupees">If you bill in more than one currency, the <b>Currency</b> list starts with <b>All, in ₹</b> (the default): every invoice is counted, a foreign-currency one in rupees at the exchange rate saved on it, so export income is in your profit and loss with your rupee expenses. Pick one currency to see only its invoices, in that currency. Invoices with no exchange rate are left out of <b>All, in ₹</b> and named above the statement, so you can add the rate.</p>
+</section>
+
+<section id="actual-profit-loss">
+<h2>Actual Profit &amp; Loss</h2>
+<p>This tab works from real sales invoices and supplier purchase bills. It shows one row per invoice item. Choose the supplier bill used for each item in <b>Vendor PO No.</b>; its supplier, bill number and discounted purchase cost fill the row. If a line has no purchase cost, choose <b>No purchase cost / service</b>. Unlinked items are excluded from profit totals until you choose.</p>
+<p><b>RFQ ID</b>, <b>Other Direct Expenses</b> and <b>Other Order-Level Expense</b> can be entered in the report. Order-level expense is split across the invoice's items by sales value. Client PO number/date and payment terms/due date come from the invoice details.</p>
+<p>On the <b>Expenses</b> screen, choose <b>Vendor Freight</b> and link it to a purchase bill, or choose <b>Client Delivery Freight</b> and link it to a client invoice. The report allocates those expenses across the related bill's items and removes GST from the expense amount. Supplier payments and customer receipts use the payment histories already recorded on purchase bills and invoices; keep their payment dates, amounts and methods up to date to calculate capital cost.</p>
+<p><b>Gross Profit</b> is client sales before GST less purchase cost and direct costs. <b>Net Profit</b> is gross profit less order-level expense. <b>Capital Hold Days</b> is the number of days from the first recorded supplier payment date (or the purchase bill's due date, then the supplier's saved credit terms) until the client's final receipt date; if the client has not paid in full, it runs through today. A missing supplier payment date leaves hold days blank, and a negative difference is zero. <b>Estimated Capital Cost</b> uses those days at 12% per year over 365 days. <b>Net Profit Actual</b> is net profit less that estimated capital cost. Amounts are shown in ₹, with foreign-currency invoices converted using their saved exchange rate.</p>
+<div class="note info"><strong>Important</strong><p>This is an order-level management report, not a replacement for the standard accounting Profit &amp; Loss. Credit notes are not included in this tab.</p></div>
 </section>
 
 <section id="export">

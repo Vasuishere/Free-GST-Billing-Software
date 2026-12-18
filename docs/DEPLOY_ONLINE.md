@@ -2,7 +2,7 @@
 
 ## Fork-specific Supabase integration
 
-This fork retains an optional Vercel/Supabase adapter that is not part of the upstream local-first release. It reads `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, and `supabase/schema.sql` supplies its database schema. Vercel's SPA rewrite is in `vercel.json`.
+This fork retains an optional Vercel/Supabase adapter that is not part of the upstream local-first release. It reads `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, and `supabase/schema.sql` supplies its database schema, including the atomic Material ID counter and uniqueness constraint. Re-run the schema after updating the app.
 
 This integration is **not safe for sensitive production data**: the current schema grants anonymous access to company records and the app does not authenticate users. Do not put real invoices, customer details, or bank information in a publicly reachable deployment. Never use a Supabase service-role key in a `VITE_` variable. The upstream app remains local-first; this fork-only adapter needs proper authentication and company-scoped authorization before online use can be considered secure.
 

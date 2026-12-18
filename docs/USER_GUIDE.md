@@ -157,6 +157,18 @@ Look at the top-left status badge:
 If you click **Back** while changes are unsaved, you'll see a confirmation —
 choose *OK* to save and exit, or *Cancel* to keep editing.
 
+### Create a quotation from an enquiry
+
+1. Open **Inquiries**, expand the enquiry, and click **Create Quotation**.
+   The enquiry's requisition number is carried into a new quotation.
+2. In **Line Items**, click **Load Inquiry Items**. The item names and
+   quantities are copied from that enquiry; matching product names also show
+   the lowest saved vendor rate for each item as an internal purchase-rate
+   reference. If no vendor rate exists, a matching product's purchase cost is
+   used instead.
+3. Enter the selling rate for each item, then create and export/share the
+   quotation as usual. Purchase costs are not included in the quotation.
+
 ---
 
 <a id="india-vs-international"></a>

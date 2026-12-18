@@ -17,7 +17,7 @@ import { INDIAN_STATES, decodeGstin, formatCurrency, localToday } from '../utils
 import { PURCHASE_PAYMENT_MODES, purchasePaymentModeName, newPurchasePaymentId, supplierOpeningOf, supplierOpeningDue, supplierOpeningFields, validateSupplierOpening } from '../utils/purchasePayments';
 
 const fyStart = () => supplierOpeningFields({ openingBalance: 1 }, localToday()).openingBalanceDate;
-const EMPTY = { name: '', gstin: '', address: '', phone: '', email: '', state: '', drugLicence: '', openingBalance: '', openingBalanceType: 'payable' };
+const EMPTY = { name: '', gstin: '', address: '', phone: '', email: '', state: '', drugLicence: '', paymentTermsDays: '', openingBalance: '', openingBalanceType: 'payable' };
 const blankForm = (s = {}) => ({ ...EMPTY, ...s, openingBalanceDate: s.openingBalanceDate || fyStart(), openingBalanceType: s.openingBalanceType || 'payable' });
 const showDate = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN') : '');
 
@@ -41,7 +41,12 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
     const name = form.name.trim();
     const gstin = form.gstin.trim().toUpperCase();
     const email = form.email.trim();
+    const paymentTermsDays = form.paymentTermsDays === '' ? '' : Number(form.paymentTermsDays);
     if (!name) { toast('Supplier name is required', 'warning'); return; }
+    if (paymentTermsDays !== '' && (!Number.isInteger(paymentTermsDays) || paymentTermsDays < 0)) {
+      toast('Credit terms must be a whole number of days (0 or more)', 'warning');
+      return;
+    }
     if (gstin && !decodeGstin(gstin)?.checksumOk) { toast('This GSTIN does not look right (15 characters, the last one a check character). Look for a typo.', 'warning'); return; }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('This email address does not look right', 'warning'); return; }
     if (suppliers.some(s => s.id !== form.id && String(s.name || '').trim().toLowerCase() === name.toLowerCase())) {
@@ -54,6 +59,7 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
       address: form.address.trim(),
       phone: form.phone.trim(),
       drugLicence: form.drugLicence.trim(),
+      paymentTermsDays,
       state: gstinState(gstin) || form.state,
       ...supplierOpeningFields(form, localToday()),
       // A new supplier belongs to this business; an edited one keeps its own.
@@ -144,9 +150,9 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
         </div>
       ) : (
         <div className="table-scroll">
-          <table className="data-table" style={{ minWidth: '640px' }}>
+          <table className="data-table" style={{ minWidth: '740px' }}>
             <thead>
-              <tr><th>Name</th><th>GSTIN</th><th>State</th><th>Phone</th><th>Email</th>{hasOpening && <th title="What is left of the opening balance">Opening balance</th>}<th className="col-center">Actions</th></tr>
+              <tr><th>Name</th><th>GSTIN</th><th>State</th><th>Phone</th><th>Email</th><th>Credit terms</th>{hasOpening && <th title="What is left of the opening balance">Opening balance</th>}<th className="col-center">Actions</th></tr>
             </thead>
             <tbody>
               {suppliers.map(s => (
@@ -157,6 +163,11 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
                   <td className="text-muted">{s.state || '-'}</td>
                   <td className="text-muted">{s.phone || '-'}</td>
                   <td className="text-muted" style={{ wordBreak: 'break-all' }}>{s.email || '-'}</td>
+                  <td className="text-muted" style={{ whiteSpace: 'nowrap' }}>
+                    {s.paymentTermsDays === '' || s.paymentTermsDays === undefined || s.paymentTermsDays === null
+                      ? '-'
+                      : Number(s.paymentTermsDays) === 0 ? 'On receipt' : `${s.paymentTermsDays} days`}
+                  </td>
                   {hasOpening && <td style={{ whiteSpace: 'nowrap' }}>{openingText(s)}</td>}
                   <td>
                     <div className="table-actions" style={{ justifyContent: 'center' }}>
@@ -208,6 +219,12 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
               <div className="form-group">
                 <label className="form-label" htmlFor="sup-email">Email</label>
                 <input id="sup-email" type="email" className="form-input" value={form.email} onChange={e => set('email', e.target.value)} />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="sup-payment-terms">Credit terms (days)</label>
+                <input id="sup-payment-terms" type="number" min="0" step="1" className="form-input" value={form.paymentTermsDays}
+                  onChange={e => set('paymentTermsDays', e.target.value)} placeholder="e.g. 10"
+                  title="Days after the supplier bill date before payment is due. Leave blank if not set." />
               </div>
               {/* v1.10.89 (#277) */}
               <div className="form-group">

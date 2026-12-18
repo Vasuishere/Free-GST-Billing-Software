@@ -12,26 +12,29 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const save = (blob, name) => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url; a.download = name; a.click();
+  a.href = url; a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 const safeName = (s) => String(s || 'report').replace(/[^A-Za-z0-9 _.-]+/g, '-').replace(/\s+/g, '_').slice(0, 80);
 
 // headers: column titles; rows: arrays of cells (numbers stay numbers).
 // subtitle: one line under the title on the printed page (period, business).
-export default function TableExport({ title, subtitle = '', headers, rows, filename, landscape = false }) {
+export default function TableExport({ title, subtitle = '', headers, rows, filename, landscape = false, xlsxFormats = [] }) {
   const empty = !rows || rows.length === 0;
   const name = safeName(filename || title);
   const guard = () => { if (empty) { toast('Nothing to export', 'warning'); return true; } return false; };
 
   const csv = () => {
     if (guard()) return;
-    save(new Blob([[headers, ...rows].map(toCsvLine).join('\n')], { type: 'text/csv;charset=utf-8;' }), `${name}.csv`);
+    save(new Blob(['\uFEFF', [headers, ...rows].map(toCsvLine).join('\r\n')], { type: 'text/csv;charset=utf-8;' }), `${name}.csv`);
     toast('CSV downloaded', 'success');
   };
   const excel = () => {
     if (guard()) return;
-    save(new Blob([buildXlsx([headers, ...rows], title)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${name}.xlsx`);
+    save(new Blob([buildXlsx([headers, ...rows], title, xlsxFormats)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${name}.xlsx`);
     toast('Excel file downloaded', 'success');
   };
   const print = () => {

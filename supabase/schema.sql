@@ -292,6 +292,195 @@ begin
 end;
 $$;
 
+-- A separate high-water mark prevents product IDs from being reissued after
+-- deletion and is unaffected by edits to the general app-settings JSON.
+create table if not exists public.material_id_counters (
+  company_id uuid primary key references public.companies(id) on delete cascade,
+  last_value bigint not null default 99999
+);
+alter table public.material_id_counters enable row level security;
+drop index if exists public.idx_products_company_material_id;
+do $$
+declare
+  v_company_id uuid;
+begin
+  with ranked_valid as (
+    select company_id, id,
+      row_number() over (partition by company_id, data->>'materialId' order by id) as material_rank
+    from public.products
+    where (data->>'materialId') ~ '^[1-9][0-9]{5}$'
+  ), bases as (
+    select company_id,
+      coalesce(max((data->>'materialId')::bigint)
+        filter (where (data->>'materialId') ~ '^[1-9][0-9]{5}$'), 99999) as max_valid_id
+    from public.products
+    group by company_id
+  )
+  select b.company_id into v_company_id
+  from bases b
+  join public.products p on p.company_id = b.company_id
+  left join ranked_valid v on v.company_id = p.company_id and v.id = p.id
+  group by b.company_id, b.max_valid_id
+  having b.max_valid_id + count(*) filter (
+    where coalesce(v.material_rank, 0) > 1
+      or coalesce(p.data->>'materialId', '') !~ '^[1-9][0-9]{5}$'
+  ) > 999999
+  limit 1;
+  if v_company_id is not null then
+    raise exception 'No unused 6-digit Material IDs remain for company %', v_company_id;
+  end if;
+end;
+$$;
+with ranked_valid as (
+  select company_id, id,
+    row_number() over (partition by company_id, data->>'materialId' order by id) as material_rank
+  from public.products
+  where (data->>'materialId') ~ '^[1-9][0-9]{5}$'
+), bases as (
+  select company_id,
+    coalesce(max((data->>'materialId')::bigint)
+      filter (where (data->>'materialId') ~ '^[1-9][0-9]{5}$'), 99999) as max_valid_id
+  from public.products
+  group by company_id
+), renumber as (
+  select p.company_id, p.id,
+    b.max_valid_id + row_number() over (partition by p.company_id order by p.id) as new_id
+  from public.products p
+  join bases b on b.company_id = p.company_id
+  left join ranked_valid v on v.company_id = p.company_id and v.id = p.id
+  where coalesce(v.material_rank, 0) > 1
+    or coalesce(p.data->>'materialId', '') !~ '^[1-9][0-9]{5}$'
+)
+update public.products p
+  set data = jsonb_set(p.data, '{materialId}', to_jsonb(r.new_id::text), true)
+  from renumber r
+  where p.company_id = r.company_id and p.id = r.id;
+insert into public.material_id_counters (company_id, last_value)
+select company_id,
+greatest(99999, coalesce(max((data->>'materialId')::bigint)
+  filter (where (data->>'materialId') ~ '^[1-9][0-9]{5}$'), 99999))
+from public.products
+group by company_id
+on conflict (company_id) do update
+  set last_value = greatest(material_id_counters.last_value, excluded.last_value);
+create unique index idx_products_company_material_id
+  on public.products (company_id, (data->>'materialId'))
+  where (data->>'materialId') ~ '^[1-9][0-9]{5}$';
+alter table public.material_id_counters
+  drop constraint if exists material_id_counters_last_value_check;
+update public.material_id_counters c
+  set last_value = greatest(99999, coalesce((
+    select max((p.data->>'materialId')::bigint)
+    from public.products p
+    where p.company_id = c.company_id
+      and (p.data->>'materialId') ~ '^[1-9][0-9]{5}$'
+  ), 99999))
+  where c.last_value > 999999;
+alter table public.material_id_counters
+  add constraint material_id_counters_last_value_check
+  check (last_value >= 99999 and last_value <= 999999);
+
+create or replace function public.next_material_id(p_company_id uuid, p_after bigint)
+returns bigint
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_next bigint;
+begin
+  if not exists (select 1 from public.companies where id = p_company_id) then
+    raise exception 'Company not found';
+  end if;
+  if coalesce(auth.role(), '') <> 'service_role'
+    and ((auth.uid() is null and p_company_id <> '00000000-0000-0000-0000-000000000001'::uuid)
+      or (auth.uid() is not null and not public.is_company_member(p_company_id))) then
+    raise exception 'Not authorized for this company';
+  end if;
+  insert into public.material_id_counters (company_id, last_value)
+  values (p_company_id, greatest(coalesce(p_after, 99999), 99999) + 1)
+  on conflict (company_id) do update
+    set last_value = greatest(material_id_counters.last_value, coalesce(p_after, 99999)) + 1
+  returning last_value into v_next;
+  if v_next > 999999 then
+    raise exception 'No unused 6-digit Material IDs remain';
+  end if;
+  return v_next;
+end;
+$$;
+
+create or replace function public.repair_product_material_id(p_company_id uuid, p_product_id text, p_after bigint)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_data jsonb;
+  v_material_id text;
+  v_next bigint;
+begin
+  if not exists (select 1 from public.companies where id = p_company_id) then
+    raise exception 'Company not found';
+  end if;
+  if coalesce(auth.role(), '') <> 'service_role'
+    and ((auth.uid() is null and p_company_id <> '00000000-0000-0000-0000-000000000001'::uuid)
+      or (auth.uid() is not null and not public.is_company_member(p_company_id))) then
+    raise exception 'Not authorized for this company';
+  end if;
+  select data into v_data
+  from public.products
+  where company_id = p_company_id and id = p_product_id
+  for update;
+  if not found then
+    raise exception 'Product no longer exists';
+  end if;
+  v_material_id := v_data->>'materialId';
+  if v_material_id ~ '^[1-9][0-9]{5}$'
+    and not exists (
+      select 1 from public.products
+      where company_id = p_company_id and id <> p_product_id
+        and data->>'materialId' = v_material_id
+    ) then
+    return v_material_id;
+  end if;
+  v_next := public.next_material_id(p_company_id, p_after);
+  update public.products
+  set data = jsonb_set(v_data, '{materialId}', to_jsonb(v_next::text), true)
+  where company_id = p_company_id and id = p_product_id;
+  return v_next::text;
+end;
+$$;
+
+create or replace function public.raise_material_id_counter(p_company_id uuid, p_value bigint)
+returns bigint
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_value bigint;
+begin
+  if not exists (select 1 from public.companies where id = p_company_id) then
+    raise exception 'Company not found';
+  end if;
+  if coalesce(auth.role(), '') <> 'service_role'
+    and ((auth.uid() is null and p_company_id <> '00000000-0000-0000-0000-000000000001'::uuid)
+      or (auth.uid() is not null and not public.is_company_member(p_company_id))) then
+    raise exception 'Not authorized for this company';
+  end if;
+  if p_value < 99999 or p_value > 999999 then
+    raise exception 'Material ID counter is outside the supported range';
+  end if;
+  insert into public.material_id_counters (company_id, last_value)
+  values (p_company_id, greatest(coalesce(p_value, 99999), 99999))
+  on conflict (company_id) do update
+    set last_value = greatest(material_id_counters.last_value, coalesce(p_value, 99999))
+  returning last_value into v_value;
+  return v_value;
+end;
+$$;
+
 -- 13. Seed default shared company (no employee login required)
 insert into public.companies (id, name)
 values ('00000000-0000-0000-0000-000000000001', 'Default Company')
@@ -319,6 +508,10 @@ grant select, insert, update, delete on
   public.company_documents
 to anon, authenticated;
 grant execute on function public.increment_meta_counter(uuid, text) to anon, authenticated;
+grant execute on function public.next_material_id(uuid, bigint) to anon, authenticated;
+grant execute on function public.raise_material_id_counter(uuid, bigint) to anon, authenticated;
+grant execute on function public.repair_product_material_id(uuid, text, bigint) to anon, authenticated;
+grant select on public.material_id_counters to anon, authenticated;
 
 alter table public.companies enable row level security;
 alter table public.company_members enable row level security;
@@ -332,6 +525,9 @@ alter table public.purchase_orders enable row level security;
 alter table public.expenses enable row level security;
 alter table public.receipts enable row level security;
 alter table public.company_documents enable row level security;
+drop policy if exists "material_id_counters_select_public" on public.material_id_counters;
+create policy "material_id_counters_select_public" on public.material_id_counters
+  for select to anon, authenticated using (true);
 
 -- Drop old auth-based policies if re-running on an existing database
 drop policy if exists "companies_select_member" on public.companies;

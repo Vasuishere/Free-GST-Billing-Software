@@ -14,6 +14,7 @@ import {
   X,
   Pencil,
   Mail,
+  FileText,
 } from 'lucide-react';
 import { getAllInquiries, deleteInquiry, saveInquiry } from '../store';
 import { toast } from './Toast';
@@ -30,7 +31,7 @@ import {
 } from '../utils/inquiries';
 import { formatCurrency } from '../utils';
 
-export default function InquiriesDashboard({ onNewInquiry }) {
+export default function InquiriesDashboard({ onNewInquiry, onCreateQuotation }) {
   const [inquiries, setInquiries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -364,6 +365,14 @@ export default function InquiriesDashboard({ onNewInquiry }) {
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', marginBottom: '0.55rem', flexWrap: 'wrap' }}>
                               <strong style={{ fontSize: '0.84rem' }}>Line items ({items.length})</strong>
                               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary"
+                                  style={{ fontSize: '0.78rem', padding: '0.35rem 0.65rem' }}
+                                  onClick={() => onCreateQuotation?.(inq.requisitionNumber)}
+                                >
+                                  <FileText size={14} /> Create Quotation
+                                </button>
                                 <button
                                   type="button"
                                   className="btn btn-secondary"

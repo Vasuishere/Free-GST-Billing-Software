@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Wallet, Plus, Edit3, Trash2, Search, X, Save, Calendar, CheckCircle, Copy } from 'lucide-react';
-import { getAllExpenses, saveExpense, deleteExpense, getProfile, getAllTransfers } from '../store';
+import { getAllExpenses, saveExpense, deleteExpense, getProfile, getAllTransfers, getAllBills, getAllPurchases } from '../store';
 import { moneyAccounts, openingAfter } from '../utils/accounts';
-import { formatCurrency, getFYOptions, belongsToProfile, isUnassignedToBusiness, isInterstateSupply } from '../utils';
+import { formatCurrency, getFYOptions, belongsToProfile, isUnassignedToBusiness, isInterstateSupply, isCancelledBill, salesSign } from '../utils';
 import UnassignedBanner from './UnassignedBanner';
 import { toast } from './Toast';
 import { EXPENSE_PAYMENT, expenseStatus, expensePaid, expenseDue, expenseMarkedPaid, pastVendors } from '../utils/expensePayment';
@@ -58,6 +58,8 @@ const EXPENSE_CATEGORIES = [
   { name: 'Marketing & Ads',        itrHead: 'business' },
   { name: 'Raw Materials',          itrHead: 'business' },
   { name: 'Shipping & Courier',     itrHead: 'business' },
+  { name: 'Vendor Freight',         itrHead: 'business' },
+  { name: 'Client Delivery Freight', itrHead: 'business' },
   { name: 'Repairs & Maintenance',  itrHead: 'business' },
   { name: 'Bank Charges',           itrHead: 'business' },
   { name: 'GST Paid',               itrHead: 'business' },
@@ -111,12 +113,16 @@ const emptyForm = {
   // v1.10.83 (#112) - optional; see utils/costCentres.js
   costCentre: '',
   costCentreName: '',
+  relatedPurchaseId: '',
+  relatedBillId: '',
 };
 
 // v1.10.6 — audit L4: local copy removed, imported from utils above.
 
 export default function ExpenseTracker() {
   const [expenses, setExpenses] = useState([]);
+  const [salesBills, setSalesBills] = useState([]);
+  const [purchaseBills, setPurchaseBills] = useState([]);
   // v1.10.65 (#58 item 3) — the business these records belong to.
   const [ownerProfile, setOwnerProfile] = useState(null);
   const [search, setSearch] = useState('');
@@ -150,11 +156,17 @@ export default function ExpenseTracker() {
   const loadExpenses = async () => {
     try {
       const [rows, prof] = await Promise.all([getAllExpenses(), getProfile().catch(() => null)]);
+      const [billRows, purchaseRows] = await Promise.all([
+        getAllBills().catch(() => { toast('Could not load client invoices for freight expense links', 'error'); return []; }),
+        getAllPurchases().catch(() => { toast('Could not load purchase bills for freight expense links', 'error'); return []; }),
+      ]);
       setOwnerProfile(prof);
       // v1.10.65 (#58 item 3) — show only this business's records. Anything
       // saved before businesses were separated has no owner recorded and is
       // always shown, so nothing disappears from an existing ledger.
       setExpenses((rows || []).filter(r => belongsToProfile(r, prof)));
+      setSalesBills((billRows || []).filter((bill) => belongsToProfile(bill, prof) && !isCancelledBill(bill) && salesSign(bill) > 0));
+      setPurchaseBills((purchaseRows || []).filter((purchase) => belongsToProfile(purchase, prof) && purchase.kind !== 'po'));
       getAllTransfers().then(list => setTransfers((list || []).filter(t => belongsToProfile(t, prof)))).catch(() => {});
     } catch {
       toast('Failed to load expenses', 'error');
@@ -234,6 +246,8 @@ export default function ExpenseTracker() {
       note: exp.note || '',
       costCentre: exp.costCentre || '',
       costCentreName: exp.costCentreName || '',
+      relatedPurchaseId: exp.relatedPurchaseId || '',
+      relatedBillId: exp.relatedBillId || '',
   });
   const openEdit = (exp) => {
     setForm(formFrom(exp));
@@ -257,6 +271,9 @@ export default function ExpenseTracker() {
   const handleSave = async () => {
     if (!form.description.trim()) { toast('Description is required', 'warning'); return; }
     if (!form.amount || parseFloat(form.amount) <= 0) { toast('Enter a valid amount', 'warning'); return; }
+    const category = categories.find(c => c.toLowerCase() === form.category.trim().toLowerCase()) || form.category.trim() || 'Other';
+    if (category === 'Vendor Freight' && !form.relatedPurchaseId) { toast('Choose the purchase bill this vendor freight belongs to', 'warning'); return; }
+    if (category === 'Client Delivery Freight' && !form.relatedBillId) { toast('Choose the client invoice this delivery freight belongs to', 'warning'); return; }
     // v1.10.74 - GST % must be 0 to 100 (40% is a real rate, so no 28 cap).
     const gstPct = form.gstPercent === '' ? 0 : parseFloat(form.gstPercent);
     if (!(gstPct >= 0 && gstPct <= 100)) { toast('GST % must be between 0 and 100', 'warning'); return; }
@@ -266,17 +283,20 @@ export default function ExpenseTracker() {
       toast('For Partly paid, enter the amount paid so far (more than 0 and less than the amount)', 'warning'); return;
     }
     try {
+      const relatedPurchase = category === 'Vendor Freight'
+        ? purchaseBills.find((purchase) => purchase.id === form.relatedPurchaseId)
+        : null;
       const expense = {
         ...(editingId ? { id: editingId } : {}),
         date: form.date,
         description: form.description.trim(),
-        category: categories.find(c => c.toLowerCase() === form.category.trim().toLowerCase()) || form.category.trim() || 'Other',
+        category,
         amount: parseFloat(form.amount),
         gstAmount: form.gstAmount ? parseFloat(form.gstAmount) : 0,
         gstPercent: form.gstPercent ? parseFloat(form.gstPercent) : 0,
-        vendorName: form.vendorName.trim(),
+        vendorName: relatedPurchase?.supplierName || form.vendorName.trim(),
         vendorGstin: form.vendorGstin.trim(),
-        invoiceNo: form.invoiceNo.trim(),
+        invoiceNo: relatedPurchase?.invoiceNumber || form.invoiceNo.trim(),
         paymentMode: form.paymentMode,
         ...(form.accountId ? { accountId: form.accountId } : {}),
         paymentStatus: form.paymentStatus,
@@ -289,6 +309,8 @@ export default function ExpenseTracker() {
         ownerGstin: ownerProfile?.gstin || '',
         ownerName: ownerProfile?.businessName || '',
         ...centreFields(form.costCentre, form.costCentreName),
+        ...(category === 'Vendor Freight' && form.relatedPurchaseId ? { relatedPurchaseId: form.relatedPurchaseId } : {}),
+        ...(category === 'Client Delivery Freight' && form.relatedBillId ? { relatedBillId: form.relatedBillId } : {}),
       };
       await saveExpense(expense);
       // v1.10.88 - the way it was paid is offered first next time (as on invoices and receipts).
@@ -496,6 +518,24 @@ export default function ExpenseTracker() {
                   onFocus={e => e.target.select()} onChange={e => updateField('category', e.target.value)} placeholder="Pick one, or type your own"
                   title="Pick a category, or type your own: it is offered next time" />
               </div>
+              {form.category === 'Vendor Freight' && (
+                <div className="form-group" style={{ gridColumn: 'span 2' }}>
+                  <label className="form-label">Purchase bill *</label>
+                  <select className="form-input" value={form.relatedPurchaseId} onChange={e => updateField('relatedPurchaseId', e.target.value)}>
+                    <option value="">Choose the supplier bill</option>
+                    {purchaseBills.map((bill) => <option key={bill.id} value={bill.id}>{bill.invoiceNumber || bill.id} · {bill.supplierName || 'Supplier'} · {bill.date || ''}</option>)}
+                  </select>
+                </div>
+              )}
+              {form.category === 'Client Delivery Freight' && (
+                <div className="form-group" style={{ gridColumn: 'span 2' }}>
+                  <label className="form-label">Client invoice *</label>
+                  <select className="form-input" value={form.relatedBillId} onChange={e => updateField('relatedBillId', e.target.value)}>
+                    <option value="">Choose the client invoice</option>
+                    {salesBills.map((bill) => <option key={bill.id} value={bill.id}>{bill.invoiceNumber || bill.id} · {bill.clientName || bill.data?.client?.name || 'Client'} · {bill.invoiceDate || ''}</option>)}
+                  </select>
+                </div>
+              )}
               <div className="form-group" style={{ gridColumn: 'span 2' }}>
                 <label className="form-label">Description *</label>
                 <input type="text" className="form-input" value={form.description}

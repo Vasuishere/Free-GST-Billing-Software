@@ -58,6 +58,7 @@ import ComboInput from './ComboInput';
 // v1.10.86 - (#175) a bill handed over from GST Returns -> GSTR-2B ("2B only").
 import { takeTwoBDraft, markBackToTwoB } from '../utils/gstr2bBill';
 import { productKey, findLineProduct, purchaseStockPlan, purchaseStockReversal, lineProductHint } from '../utils/purchaseStock';
+import { materialIdForProduct } from '../utils/materialId';
 // v1.10.87 (#194) - our own purchase number (PUR/26-27/0001) beside the
 // supplier's bill number, the duplicate bill warning, and saved suppliers.
 import { Users } from 'lucide-react';
@@ -1324,7 +1325,10 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
     return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   }, [products, purchases]);
   // v1.10.86 - the names for the item boxes' suggestion lists (ComboInput), and the units on an order.
-  const itemNames = useMemo(() => itemHistory.map(i => i.name), [itemHistory]);
+  const itemNames = useMemo(() => [
+    ...itemHistory.map(i => i.name),
+    ...products.map((product) => ({ value: materialIdForProduct(product), label: product.name })),
+  ], [itemHistory, products]);
   const unitNames = getAllUnits().map(u => u.label);
 
   const updateField = (field, value) => setForm(prev => ({ ...prev, [field]: value }));
@@ -1439,14 +1443,16 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
   };
 
   const updateItemName = (index, value) => {
-    const match = itemHistory.find(i => productKey(i.name) === productKey(value));
     // v1.10.86 (#199) - a product's name (or barcode) links the line to it. Any
     // other name keeps the product already linked (a renamed line is still that
     // product; the form says so), and a cleared name drops it.
     const prod = findLineProduct(products, { name: value });
+    const materialIdMatch = prod && productKey(materialIdForProduct(prod)) === productKey(value);
+    const itemName = materialIdMatch ? prod.name : value;
+    const match = itemHistory.find(i => productKey(i.name) === productKey(itemName));
     setForm(prev => {
       const items = [...prev.items];
-      const cur = { ...items[index], name: value };
+      const cur = { ...items[index], name: itemName };
       if (prod) cur.productId = prod.id;
       else if (!value.trim()) delete cur.productId;
       // #148 - a new item name starts in its own unit again.
@@ -1742,7 +1748,7 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
                           const hit = !products.some(pr => productKey(pr.name) === productKey(typed)) && findByBarcode(products, item.name);
                           if (hit) { e.preventDefault(); updateItemName(idx, hit.name); }
                         }}
-                        placeholder={itemHistory.length ? 'Type or pick a previous item' : 'Item name'} />
+                        placeholder={itemHistory.length ? 'Type a product name or Material ID' : 'Item name or Material ID'} />
                       {/* v1.10.86 (#199) - say when saving makes a new product, or which product a renamed line still is. */}
                       {!isPo && (() => {
                         const hint = lineProductHint(products, item);

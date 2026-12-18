@@ -868,6 +868,13 @@ console.log('\n[V77] #87 delivery charges, #85 Excel export');
   eq(sheet.includes('A &amp; B &lt;Traders&gt;'), true, 'Text is escaped');
   eq(sheet.includes('<t xml:space="preserve">=SUM(1)</t>'), true, 'Text that looks like a formula stays text, never a formula');
   eq(sheet.includes('<c r="A1" t="inlineStr" s="1">'), true, 'Header row is bold');
+
+  const formatted = unzipSync(buildXlsx([['Sales', 'Rate'], [1234.5, '12.00%']], 'Actual Profit and Loss', ['currency', '']));
+  const formattedSheet = strFromU8(formatted['xl/worksheets/sheet1.xml']);
+  const formattedStyles = strFromU8(formatted['xl/styles.xml']);
+  eq(formattedSheet.includes('<c r="A2" s="2"><v>1234.5</v></c>'), true, 'Currency remains numeric and gets an Excel currency format');
+  eq(formattedStyles.includes('formatCode="&quot;₹&quot;#,##0.00;[Red]-&quot;₹&quot;#,##0.00"'), true, 'Excel currency format displays rupees and two decimals');
+  eq(formattedSheet.includes('<t xml:space="preserve">12.00%</t>'), true, 'Percentages export in the same display format as the report');
 }
 
 console.log('\n[V77] #85 bulk product edit, closing stock');

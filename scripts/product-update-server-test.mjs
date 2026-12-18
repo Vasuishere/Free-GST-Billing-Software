@@ -30,6 +30,7 @@ test('product update route uses the real server guards and preserves invoices', 
   const product = { id: 'paint', name: 'Paint', sellingPrice: 118, rate: 118, stock: 10, unit: 'Pcs', taxPercent: 18 };
   const productFile = path.join(books, 'data/products/paint.json');
   fs.writeFileSync(productFile, JSON.stringify(product));
+  fs.writeFileSync(path.join(books, 'data/meta.json'), JSON.stringify({ counter_materialId: 100000000001 }));
   const invoiceFile = path.join(books, 'data/bills/old.json');
   const invoice = JSON.stringify({ id: 'old', invoiceDate: '2026-01-01', items: [{ name: 'Paint', rate: 118 }] });
   fs.writeFileSync(invoiceFile, invoice);
@@ -56,6 +57,26 @@ test('product update route uses the real server guards and preserves invoices', 
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.ok(ready, output);
+  const firstProduct = await fetch(base + '/api/products', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'New product' }),
+  });
+  const firstProductSaved = await firstProduct.json();
+  assert.equal(firstProductSaved.materialId, '100000');
+  const secondProduct = await fetch(base + '/api/products', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Another product' }),
+  });
+  assert.equal((await secondProduct.json()).materialId, '100001');
+  const firstSavedRecord = (await (await fetch(base + '/api/products')).json()).find(p => p.id === firstProductSaved.id);
+  const preserveId = await fetch(base + '/api/products', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...firstSavedRecord, materialId: '', stock: 5 }),
+  });
+  assert.equal((await preserveId.json()).materialId, '100000');
+  const changeId = await fetch(base + '/api/products', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...firstSavedRecord, materialId: '100005' }),
+  });
+  assert.equal(changeId.status, 409);
   const changes = [{ id: 'paint', prices: { sellingPrice: 120, hsn: '001234' }, expected: { sellingPrice: 118, hsn: '' } }];
   const update = headers => fetch(base + '/api/products/price-update', {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ changes, allowStock: false }),
@@ -69,4 +90,8 @@ test('product update route uses the real server guards and preserves invoices', 
   const backups = fs.readdirSync(path.join(books, 'data/backups')).filter(n => n.startsWith('price-update-'));
   assert.equal(backups.length, 1);
   assert.equal(JSON.parse(fs.readFileSync(path.join(books, 'data/backups', backups[0]))).state, 'completed');
+  fs.writeFileSync(productFile, JSON.stringify({ ...product, stock: 15 }));
+  const migrate = await fetch(base + '/api/products/paint/material-id', { method: 'POST' });
+  assert.equal((await migrate.json()).materialId, '100002');
+  assert.deepEqual(JSON.parse(fs.readFileSync(productFile, 'utf8')), { ...product, materialId: '100002', stock: 15 });
 });

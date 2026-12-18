@@ -943,12 +943,59 @@ app.get('/api/products', (req, res) => {
 app.post('/api/products', (req, res) => {
   const product = req.body;
   if (!product.id) product.id = 'prod_' + Date.now() + crypto.randomBytes(3).toString('hex');
+  const products = readAllFromDir('products');
+  const previous = products.find((entry) => entry.id === product.id);
+  const code = String(product.materialId || '').trim();
+  if (/^[1-9]\d{5}$/.test(code)) {
+    const duplicate = products.find((entry) => entry.id !== product.id && String(entry.materialId || '').trim() === code);
+    if (duplicate) return res.status(409).json({ error: `Material ID ${code} is already used by another product` });
+    if (previous && /^[1-9]\d{5}$/.test(String(previous.materialId || '').trim())
+      && String(previous.materialId).trim() !== code) {
+      return res.status(409).json({ error: 'A product Material ID cannot be changed' });
+    }
+    const meta = readJSON(META_PATH, {});
+    const storedCounter = Number(meta.counter_materialId);
+    const counter = Math.max(storedCounter > MATERIAL_ID_MAX ? MATERIAL_ID_MIN - 1 : (storedCounter || MATERIAL_ID_MIN - 1), maxMaterialIdNumber(products));
+    if (!previous && Number(code) <= counter) {
+      return res.status(409).json({ error: `Material ID ${code} has already been used` });
+    }
+    meta.counter_materialId = Math.max(counter, Number(code));
+    writeJSON(META_PATH, meta);
+    product.materialId = code;
+  } else {
+    const previousCode = String(previous?.materialId || '').trim();
+    const previousOwner = /^[1-9]\d{5}$/.test(previousCode)
+      && products.some((entry) => entry.id !== product.id && String(entry.materialId || '').trim() === previousCode);
+    if (/^[1-9]\d{5}$/.test(previousCode) && !previousOwner) {
+      product.materialId = previousCode;
+    } else {
+      const next = nextMaterialId(products);
+      if (!next) return res.status(409).json({ error: 'No unused 6-digit Material IDs remain' });
+      product.materialId = next;
+    }
+  }
   // v1.10.83 (#121) - a service has no stock, whoever saves it (a purchase
   // bill adds quantities to every product on it).
   if (product.kind === 'service') delete product.stock;
   const filePath = path.join(DATA_DIR, 'products', safeFileName(product.id) + '.json');
   writeJSON(filePath, product);
-  res.json({ success: true, id: product.id });
+  res.json({ success: true, id: product.id, materialId: product.materialId });
+});
+
+app.post('/api/products/:id/material-id', (req, res) => {
+  const products = readAllFromDir('products');
+  const product = products.find((entry) => entry.id === req.params.id);
+  if (!product) return res.status(404).json({ error: 'Product no longer exists' });
+  const code = String(product.materialId || '').trim();
+  const duplicate = products.some((entry) => entry.id !== product.id && String(entry.materialId || '').trim() === code);
+  if (/^[1-9]\d{5}$/.test(code) && !duplicate) {
+    return res.json({ success: true, id: product.id, materialId: code });
+  }
+  const next = nextMaterialId(products);
+  if (!next) return res.status(409).json({ error: 'No unused 6-digit Material IDs remain' });
+  const filePath = path.join(DATA_DIR, 'products', safeFileName(product.id) + '.json');
+  writeJSON(filePath, { ...product, materialId: next });
+  res.json({ success: true, id: product.id, materialId: next });
 });
 
 app.delete('/api/products/:id', (req, res) => {
@@ -1543,6 +1590,25 @@ app.delete('/api/profiles/:id', (req, res) => {
 // META (counters, etc.)
 // ========================
 const META_PATH = path.join(DATA_DIR, 'meta.json');
+const MATERIAL_ID_MIN = 100000;
+const MATERIAL_ID_MAX = 999999;
+
+const maxMaterialIdNumber = (products) => (products || []).reduce((max, product) => {
+  const code = String(product?.materialId || '').trim();
+  return /^[1-9]\d{5}$/.test(code) ? Math.max(max, Number(code)) : max;
+}, MATERIAL_ID_MIN - 1);
+
+function nextMaterialId(products) {
+  const meta = readJSON(META_PATH, {});
+  const storedCounter = Number(meta.counter_materialId);
+  const counter = storedCounter > MATERIAL_ID_MAX ? MATERIAL_ID_MIN - 1 : (storedCounter || MATERIAL_ID_MIN - 1);
+  const current = Math.max(counter, maxMaterialIdNumber(products));
+  if (current >= MATERIAL_ID_MAX) return null;
+  const next = current + 1;
+  meta.counter_materialId = next;
+  writeJSON(META_PATH, meta);
+  return String(next);
+}
 
 // v1.10.77 (#84) - the PIN lock lives in meta.json too, but only the
 // /api/lock routes below may read or change it.

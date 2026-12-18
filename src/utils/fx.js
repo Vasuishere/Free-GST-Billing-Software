@@ -28,7 +28,7 @@ export const billRate = (b, base = 'INR') => {
 const TOTAL_KEYS = ['subtotal', 'totalDiscount', 'taxableAmount', 'cgst', 'sgst', 'utgst', 'igst', 'cess',
   'tcsAmount', 'tdsAmount', 'roundOff', 'invoiceDiscountAmount', 'total', 'netReceivable', 'totalTaxAmount',
   'rcmTaxCgst', 'rcmTaxSgst', 'rcmTaxUtgst', 'rcmTaxIgst', 'rcmTaxTotal', 'billDiscountBeforeGst'];
-const LINE_KEYS = ['rate', 'disc', 'gross', 'afterDisc', 'taxable', 'tax', 'cess'];
+const LINE_KEYS = ['rate', 'disc', 'gross', 'afterDisc', 'taxable', 'tax', 'cess', 'total'];
 
 const scaleKeys = (obj, keys, rate, round = r2) => {
   if (!obj) return obj;
@@ -50,22 +50,34 @@ export const billInInr = (bill, base = 'INR') => {
   if (totals && totals.invoiceDiscountType !== 'percent' && typeof totals.invoiceDiscountValue === 'number') {
     totals.invoiceDiscountValue = r2(totals.invoiceDiscountValue * rate);
   }
-  const items = (data.items || []).map((it) => ({
+  const convertItems = (items) => (items || []).map((it) => ({
     ...it,
     rate: (Number(it.rate) || 0) * rate,
     ...(it.discountType === 'percent' ? {} : { discount: (Number(it.discount) || 0) * rate }),
     // v1.10.85 (#190) - the line's part of a before-GST bill discount.
     ...(Number(it.billDiscShare) > 0 ? { billDiscShare: Number(it.billDiscShare) * rate } : {}),
   }));
+  const convertPayments = (payments) => (payments || []).map((payment) => ({
+    ...payment,
+    amount: r2((Number(payment.amount) || 0) * rate),
+  }));
+  const items = convertItems(data.items);
   return {
     ...bill,
     currency: base,
     totalAmount: r2((Number(bill.totalAmount) || 0) * rate),
     totalTaxAmount: r2((Number(bill.totalTaxAmount) || 0) * rate),
     paidAmount: r2((Number(bill.paidAmount) || 0) * rate),
-    payments: (bill.payments || []).map((p) => ({ ...p, amount: r2((Number(p.amount) || 0) * rate) })),
+    ...(Array.isArray(bill.items) ? { items: convertItems(bill.items) } : {}),
+    ...(Array.isArray(bill.payments) ? { payments: convertPayments(bill.payments) } : {}),
     fxFrom: { currency: billCurrency(bill), rate },
-    data: { ...data, items, totals, invoiceOptions: { ...(data.invoiceOptions || {}), currency: base } },
+    data: {
+      ...data,
+      ...(Array.isArray(data.items) ? { items } : {}),
+      ...(Array.isArray(data.payments) ? { payments: convertPayments(data.payments) } : {}),
+      totals,
+      invoiceOptions: { ...(data.invoiceOptions || {}), currency: base },
+    },
   };
 };
 

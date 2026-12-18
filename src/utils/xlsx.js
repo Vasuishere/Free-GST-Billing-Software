@@ -18,22 +18,22 @@ export const colName = (i) => {
   return s;
 };
 
-const cellXml = (v, ref, bold) => {
+const cellXml = (v, ref, bold, format) => {
   if (v === null || v === undefined || v === '') return '';
-  const style = bold ? ' s="1"' : '';
+  const style = bold ? ' s="1"' : format === 'currency' ? ' s="2"' : '';
   if (typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}"${style}><v>${v}</v></c>`;
   return `<c r="${ref}" t="inlineStr"${style}><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
 };
 
 // One worksheet's XML. rows: arrays of cells; the first row is the header (bold).
-const sheetXml = (rows) => {
+const sheetXml = (rows, columnFormats = []) => {
   const widths = [];
   rows.forEach((r) => r.forEach((v, c) => { widths[c] = Math.min(60, Math.max(widths[c] || 8, String(v ?? '').length + 2)); }));
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
     + (widths.length ? `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` : '')
     + '<sheetData>'
-    + rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => cellXml(v, `${colName(ci)}${ri + 1}`, ri === 0)).join('')}</row>`).join('')
+    + rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => cellXml(v, `${colName(ci)}${ri + 1}`, ri === 0, columnFormats[ci])).join('')}</row>`).join('')
     + '</sheetData></worksheet>';
 };
 
@@ -52,8 +52,8 @@ export const sheetNames = (names) => {
 };
 
 // rows: arrays of cells (numbers or text). The first row is the header (bold).
-export function buildXlsx(rows, sheetName = 'Sheet1') {
-  return buildXlsxMulti([{ name: sheetName, rows }]);
+export function buildXlsx(rows, sheetName = 'Sheet1', columnFormats = []) {
+  return buildXlsxMulti([{ name: sheetName, rows, columnFormats }]);
 }
 
 // v1.10.87 (#227) - several sheets in one file: sheets = [{ name, rows }].
@@ -61,6 +61,7 @@ export function buildXlsxMulti(sheets) {
   const list = sheets.length ? sheets : [{ name: 'Sheet1', rows: [] }];
   const names = sheetNames(list.map((s) => s.name));
   const nums = list.map((_, i) => i + 1);
+  const hasCurrency = list.some((sheet) => sheet.columnFormats?.includes('currency'));
   const files = {
     '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
@@ -84,15 +85,16 @@ export function buildXlsxMulti(sheets) {
       + '</Relationships>',
     'xl/styles.xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+      + (hasCurrency ? '<numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;₹&quot;#,##0.00;[Red]-&quot;₹&quot;#,##0.00"/></numFmts>' : '')
       + '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
       + '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
       + '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
       + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-      + '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>'
+      + `<cellXfs count="${hasCurrency ? 3 : 2}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>${hasCurrency ? '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' : ''}</cellXfs>`
       + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
       + '</styleSheet>',
   };
-  list.forEach((sh, i) => { files[`xl/worksheets/sheet${i + 1}.xml`] = sheetXml(sh.rows || []); });
+  list.forEach((sh, i) => { files[`xl/worksheets/sheet${i + 1}.xml`] = sheetXml(sh.rows || [], sh.columnFormats || []); });
   const zipped = {};
   for (const [k, v] of Object.entries(files)) zipped[k] = strToU8(v);
   return zipSync(zipped, { level: 6 });

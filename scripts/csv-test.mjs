@@ -191,6 +191,13 @@ console.log('\n[#134] The Products export imports back, every column');
   const now = productsCsvToList([toCsvLine(headers), toCsvLine(headers.map((h) => row[h] ?? ''))].join('\n'), []).products[0];
   eq(JSON.stringify([now?.hsn, now?.purchasePrice, now?.sellingPrice, now?.taxPercent, now?.unit, now?.stock]), JSON.stringify(['9608', 6, 10, 12, 'Nos', 40]),
     `the screen's own export headings (${headers.join(', ')}) all import`);
+  const restored = productsCsvToList('Name,Material ID\nCopper Cable,100001\n', []).products[0];
+  eq(restored.materialId, '100001', 'Material IDs survive a product CSV export and re-import');
+  eq(productsCsvToList('Name,Material ID\nAnother Cable,100001\n', [{ id: 'prod_existing', name: 'Existing Cable', materialId: '100001' }]).errors.length, 1,
+    'a CSV cannot assign another product\'s Material ID');
+  eq(productsCsvToList('Name,Material ID\nExisting Cable,100002\n', [{ id: 'prod_existing', name: 'Existing Cable', materialId: '100001' }]).errors.length, 1,
+    'an existing product\'s Material ID cannot be changed through CSV');
+  eq(productsCsvToList('Name,Material ID\nCable,100000000000\n', []).errors.length, 1, 'a Material ID must be a 6-digit number');
 }
 
 console.log('\n[#134] Importing products again fills in what is empty, never overwrites');

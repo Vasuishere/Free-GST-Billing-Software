@@ -12,7 +12,7 @@ export default [
   body: `
 <section id="product-list">
 <h2>The product list</h2>
-<p>${ui('Products')} in the sidebar opens your catalogue: the goods and services you sell or buy, with their prices, GST rate and stock. Save an item here once, and on every invoice you just type a few letters of its name to fill in the HSN, rate, unit and GST.</p>
+<p>${ui('Products')} in the sidebar opens your catalogue: the goods and services you sell or buy, with their prices, GST rate and stock. Each product has a unique 6-digit numeric Material ID. Save an item here once, and on every invoice or purchase you can type a few letters of its name or its Material ID to fill in the product details.</p>
 <figure><img src="${img('app-products.png')}" alt="The product list. Low stock shows in amber, none in red." loading="lazy"><figcaption>The product list. Low stock shows in amber, none in red.</figcaption></figure>
 <p>The screen's buttons. ${ui('Add Product')} is at the top right; the others are at the top of the <a href="shortcuts.html#gear-menu">gear menu</a>, with their names.</p>
 <div class="table-wrap"><table>
@@ -23,13 +23,13 @@ export default [
   <tr><td>${ui('Make')}</td><td>Only when manufacturing is turned on: records goods you made from raw materials. See <a href="#manufacturing">Manufacturing</a>.</td></tr>
   <tr><td>${ui('Add Product')}</td><td>Opens the product form. See <a href="#add-product">Adding a product or service</a>.</td></tr>
 </table></div>
-<p><b>Search by name or HSN...</b> narrows the list as you type (with <a href="#barcodes">Barcodes</a> on, it finds the barcode too). The cross clears it.</p>
+<p><b>Search by name, HSN or material ID...</b> narrows the list as you type (with <a href="#barcodes">Barcodes</a> on, it finds the barcode too). The cross clears it.</p>
 <p><b>Deleting many products at once:</b> tick the box at the start of each row (the box in the header ticks every product the list shows), then click ${ui('Delete selected')} and confirm. Only ticked products the list shows are deleted; invoices that used them keep their lines. ${ui('Clear')} unticks them all.</p>
 <p>Click a column header (Name, HSN/SAC, Rate, GST % or Stock) to sort the list by it: the first click sorts A to Z (lowest first), the second Z to A (highest first), the third puts the usual order back. A small arrow on the header shows the sort. Each list remembers its sort on this computer and browser. Services, which have no stock, go last when sorting by Stock.</p>
 <p>The <b>Products &amp; Services</b> table:</p>
 <div class="table-wrap"><table>
   <tr><th>Column</th><th>Shows</th></tr>
-  <tr><td>Name</td><td>The product name. Point at it to see its description. A product made from raw materials also shows <b>Made here · cost ₹… per unit</b> under its name.</td></tr>
+  <tr><td>Name</td><td>The product name and its unique 6-digit numeric Material ID underneath. Enter that ID in an invoice, purchase bill or purchase order item box to select this product. Point at the name to see its description. A product made from raw materials also shows <b>Made here · cost ₹… per unit</b> under its name.</td></tr>
   <tr><td>HSN/SAC</td><td>Its HSN or SAC code, or a dash.</td></tr>
   <tr><td>Rate</td><td>The selling price, with the <b>MRP</b> under it when the product has one.</td></tr>
   <tr><td>GST %</td><td>The GST rate.</td></tr>
@@ -42,7 +42,7 @@ export default [
 
 <section id="product-export">
 <h3>Printing or exporting the list</h3>
-<p>${ui('Print / PDF')}, ${ui('Excel')} and ${ui('CSV')} beside the table title save the products shown, with name, type (Goods or Service), HSN/SAC, purchase price, selling price, MRP, default discount, GST %, unit and stock. Search first to save only some. ${ui('Print / PDF')} opens the print window, where you can choose a printer or <b>Save as PDF</b>. The buttons are hidden during a bulk edit.</p>
+<p>${ui('Print / PDF')}, ${ui('Excel')} and ${ui('CSV')} beside the table title save the products shown, with name, Material ID, type (Goods or Service), HSN/SAC, purchase price, selling price, MRP, default discount, GST %, unit and stock. Search first to save only some. ${ui('Print / PDF')} opens the print window, where you can choose a printer or <b>Save as PDF</b>. The buttons are hidden during a bulk edit.</p>
 <p>A CSV saved here can be opened in Excel, and is a handy way to send your price list to an accountant. It can also be brought back in with ${ui('Import CSV')}, or into another copy of the app.</p>
 </section>
 
@@ -72,12 +72,12 @@ export default [
   <li><strong>Goods or service</strong>Under <b>This is a</b>, leave <b>Goods (stock counted)</b> for things you keep on a shelf, or click <b>Service (no stock)</b> for work you do, such as printing, repairs or consulting. See <a href="#goods-or-service">Goods or service</a>.</li>
   <li><strong>Codes and prices</strong>Fill in the HSN or SAC code, the purchase price, the selling price and the GST %.</li>
   <li><strong>Unit and stock</strong>Choose the unit and, for goods, type how many you have today. A service has no stock box.</li>
-  <li><strong>Save</strong>Click ${ui('Save')} (or ${ui('Update')} when editing). You see "Product added" or "Product updated", and it appears in the list.</li>
+  <li><strong>Save</strong>Click ${ui('Save')} (or ${ui('Update')} when editing). You see "Product added" or "Product updated", and it appears in the list with a unique 6-digit numeric Material ID. Keep or copy this ID to select the same product in an invoice, purchase bill or purchase order.</li>
 </ol>
 <p>${ui('Cancel')} closes the form without saving. So does clicking outside it, so finish and save before you click elsewhere.</p>
 <div class="table-wrap"><table>
   <tr><th>Field</th><th>What to know</th></tr>
-  <tr><td>Product / Service Name *</td><td>Required. Two products should not share a name: invoices, purchase bills and imports find products by name.</td></tr>
+  <tr><td>Product / Service Name *</td><td>Required. Use a product's Material ID in invoices and purchases when names are similar or you want an exact match.</td></tr>
   <tr><td>This is a</td><td><b>Goods (stock counted)</b> (to start) or <b>Service (no stock)</b>. See <a href="#goods-or-service">Goods or service</a>.</td></tr>
   <tr><td>HSN / SAC Code</td><td>HSN for goods, SAC for services. For a service the box is labelled <b>SAC Code</b>. See <a href="#product-hsn">HSN and SAC codes</a>.</td></tr>
   <tr><td>Purchase Price</td><td>What you pay the supplier for one unit. Filled in on new purchase bills, used to value your stock and to cost things you make.</td></tr>

@@ -1,5 +1,6 @@
 // Browser-only localStorage fallback for static deployments (e.g. Vercel)
 // where the local Express server (server.js) is not running.
+import { isMaterialId, materialIdNumber, MATERIAL_ID_MAX, MATERIAL_ID_MIN } from './materialId.js';
 
 const PREFIX = 'fgsb_browser_v1:';
 let browserMode = false;
@@ -149,6 +150,27 @@ export async function browserApiFetch(url, options = {}) {
     writeKey('col:products', [...byId.values()]);
     return { success: true };
   }
+  if (parts[0] === 'products' && parts[2] === 'material-id' && method === 'POST') {
+    const list = readKey('col:products', []);
+    const index = list.findIndex((product) => product.id === decodeURIComponent(parts[1]));
+    if (index < 0) throw new Error('Product no longer exists');
+    const product = list[index];
+    const materialId = materialIdNumber(product.materialId);
+    const duplicate = list.some((other, otherIndex) => otherIndex !== index
+      && materialIdNumber(other.materialId) === materialId);
+    if (isMaterialId(product.materialId) && !duplicate) return { success: true, id: product.id, materialId: product.materialId };
+    const meta = readKey('meta', {});
+    const currentMax = list.reduce((max, entry) => Math.max(max, materialIdNumber(entry.materialId)), MATERIAL_ID_MIN - 1);
+    const storedCounter = Number(meta.counter_materialId);
+    const counter = Math.max(storedCounter > MATERIAL_ID_MAX ? MATERIAL_ID_MIN - 1 : (storedCounter || MATERIAL_ID_MIN - 1), currentMax);
+    if (counter >= MATERIAL_ID_MAX) throw new Error('No unused 6-digit Material IDs remain');
+    const nextMaterialId = String(counter + 1);
+    list[index] = { ...product, materialId: nextMaterialId };
+    meta.counter_materialId = counter + 1;
+    writeKey('meta', meta);
+    writeKey('col:products', list);
+    return { success: true, id: product.id, materialId: nextMaterialId };
+  }
 
   // /export & /import
   if (parts[0] === 'export') {
@@ -178,6 +200,37 @@ export async function browserApiFetch(url, options = {}) {
       const item = { ...(body || {}) };
       if (!item.id) item.id = `${col.slice(0, 3)}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const idx = list.findIndex((x) => x.id === item.id);
+      if (col === 'products') {
+        const meta = readKey('meta', {});
+        const currentMax = list.reduce((max, product) => Math.max(max, materialIdNumber(product.materialId)), MATERIAL_ID_MIN - 1);
+        const storedCounter = Number(meta.counter_materialId);
+        const counter = Math.max(storedCounter > MATERIAL_ID_MAX ? MATERIAL_ID_MIN - 1 : (storedCounter || MATERIAL_ID_MIN - 1), currentMax);
+        if (!isMaterialId(item.materialId)) {
+          const previous = idx >= 0 ? list[idx] : null;
+          const previousId = previous && materialIdNumber(previous.materialId);
+          const previousOwner = previousId && list.find((product) => product.id !== item.id
+            && materialIdNumber(product.materialId) === previousId);
+          if (previous && isMaterialId(previous.materialId) && !previousOwner) {
+            item.materialId = previous.materialId;
+          } else {
+            if (counter >= MATERIAL_ID_MAX) throw new Error('No unused 6-digit Material IDs remain');
+            item.materialId = String(counter + 1);
+            meta.counter_materialId = counter + 1;
+          }
+        } else {
+          item.materialId = String(item.materialId).trim();
+          const code = materialIdNumber(item.materialId);
+          const duplicate = list.find((product) => product.id !== item.id && materialIdNumber(product.materialId) === code);
+          if (duplicate) throw new Error(`Material ID ${item.materialId} is already used by another product`);
+          if (idx >= 0 && isMaterialId(list[idx].materialId)
+            && materialIdNumber(list[idx].materialId) !== code) {
+            throw new Error('A product Material ID cannot be changed');
+          }
+          if (idx < 0 && code <= counter) throw new Error(`Material ID ${item.materialId} has already been used`);
+          meta.counter_materialId = Math.max(counter, code);
+        }
+        writeKey('meta', meta);
+      }
       if (col === 'bills' && idx >= 0 && params.get('overwrite') !== '1' && params.get('overwrite') !== 'true') {
         // Allow normal saves
       }
@@ -195,6 +248,7 @@ export async function browserApiFetch(url, options = {}) {
       else list.unshift(item);
       writeKey(`col:${col}`, list);
       if (col === 'vendors') return { success: true, id: item.id, vendor: sanitiseVendor(item) };
+      if (col === 'products') return { success: true, id: item.id, materialId: item.materialId };
       return { success: true, id: item.id };
     }
     if (method === 'DELETE' && parts[1]) {

@@ -206,6 +206,8 @@ function App() {
       return saved ? JSON.parse(saved) : null;
     } catch { return null; }
   });
+  const [newInvoiceType, setNewInvoiceType] = useState('');
+  const [newQuotationReference, setNewQuotationReference] = useState('');
   const [darkMode, setDarkMode] = useState(() => {
     return localStorage.getItem(THEME_KEY) === 'dark';
   });
@@ -699,12 +701,16 @@ function App() {
     setSidebarAutoHide(on);
     try { localStorage.setItem('freegstbill_sidebarAutoHide', on ? '1' : '0'); } catch { /* private mode */ }
   };
-  const handleNewInvoice = () => {
+  const startNewInvoice = (type, quotationReference) => {
     setEditorKey((k) => k + 1);
     sessionStorage.removeItem('gst_invoiceDraft');
     setEditingBill(null);
+    setNewInvoiceType(type);
+    setNewQuotationReference(quotationReference);
     navigateToView('new');
   };
+  const handleNewInvoice = () => startNewInvoice('', '');
+  const handleNewQuotation = (reference = '') => startNewInvoice('quotation', reference);
 
   // v1.10.86 - from a client's account: a new invoice with that client filled
   // in (InvoiceGenerator picks it up once its defaults are loaded), and the
@@ -1362,8 +1368,10 @@ function App() {
         {currentView === 'new' && (
           <InvoiceGenerator
             key={editorKey}
-            onBack={() => { setEditingBill(null); navigateToView('dashboard'); }}
+            onBack={() => { setEditingBill(null); setNewInvoiceType(''); setNewQuotationReference(''); navigateToView('dashboard'); }}
             profile={profile} editingBill={editingBill}
+            startInvoiceType={newInvoiceType}
+            initialQuotationReference={newQuotationReference}
             onNew={handleNewInvoice}
           />
         )}
@@ -1431,7 +1439,11 @@ function App() {
           <PurchaseBills key={businessKey} onOpenGstReturns={() => navigateToView('filing')} startTab="bills" />
         )}
         {currentView === 'inquiries' && (
-          <InquiriesDashboard key={businessKey} onNewInquiry={() => navigateToEnquiryStep('/enquiry/step-1-contact-details')} />
+          <InquiriesDashboard
+            key={businessKey}
+            onNewInquiry={() => navigateToEnquiryStep('/enquiry/step-1-contact-details')}
+            onCreateQuotation={handleNewQuotation}
+          />
         )}
         {currentView === '/enquiry/step-1-contact-details' && (
           <Step1ContactDetails

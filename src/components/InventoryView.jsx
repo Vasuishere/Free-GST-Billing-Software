@@ -36,6 +36,7 @@ import { CategoryBrandFields, AltUnitFields, ProductFilters, StockAdjustModal } 
 import { useBatchDocs } from './useBatchStock';
 import { BatchListModal } from './BatchFields';
 import { batchMoves, productBatches, tracksBatches } from '../utils/batches';
+import { materialIdForProduct } from '../utils/materialId';
 
 // v1.10.29 — reported: "here purchase price and selling price need".
 // Product now carries BOTH: `purchasePrice` (what we paid the supplier) and
@@ -121,6 +122,7 @@ export default function InventoryView({ onOpenPurchases }) {
     ? products.filter(p =>
         (p.name || '').toLowerCase().includes(search.toLowerCase()) ||
         (p.hsn || '').toLowerCase().includes(search.toLowerCase()) ||
+        materialIdForProduct(p).toLowerCase().includes(search.trim().toLowerCase()) ||
         (barcodesOn && (p.barcode || '').toLowerCase().includes(search.trim().toLowerCase())) // #137
       )
     : products)
@@ -362,7 +364,7 @@ export default function InventoryView({ onOpenPurchases }) {
       <div className="glass-panel p-4 mb-6" style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
         <div className="search-box" style={{ maxWidth: '400px', flex: '1 1 260px' }}>
           <Search size={16} className="search-icon" />
-          <input type="text" placeholder={barcodesOn ? 'Search by name, HSN or barcode...' : 'Search by name or HSN...'} value={search}
+          <input type="text" placeholder={barcodesOn ? 'Search by name, HSN, material ID or barcode...' : 'Search by name, HSN or material ID...'} value={search}
             onChange={e => setSearch(e.target.value)} className="search-input" disabled={bulkEdit}
             title={bulkEdit ? 'Save or cancel the bulk edit first' : undefined} />
           {search && <button className="icon-btn" onClick={() => setSearch('')} title="Clear search" aria-label="Clear search"><X size={14} /></button>}
@@ -386,6 +388,11 @@ export default function InventoryView({ onOpenPurchases }) {
                 <label className="form-label">Product / Service Name *</label>
                 <input type="text" className="form-input" value={form.name}
                   onChange={e => updateField('name', e.target.value)} placeholder="e.g. Web Development" />
+                <small style={{ display: 'block', marginTop: 3, color: 'var(--text-muted)' }}>
+                  {editingId
+                    ? <>Material ID: <code>{materialIdForProduct(products.find((p) => p.id === editingId))}</code></>
+                    : 'A unique 6-digit numeric Material ID will be generated when you save this product.'}
+                </small>
               </div>
               <div className="form-group" style={{ gridColumn: 'span 2' }}>
                 <span className="form-label" id="product-kind-label">This is a <HelpButton title="Goods or service" doc="products#goods-or-service" size={14} /></span>
@@ -537,8 +544,8 @@ export default function InventoryView({ onOpenPurchases }) {
           <h3>Products & Services <HelpButton title="The product list" doc="products#product-list" size={16} /></h3>
           {!bulkEdit && (
             <TableExport title="Products" filename="Products"
-              headers={['Name', 'Type', 'HSN/SAC', 'Purchase price', 'Selling price', 'MRP', 'Default Discount', 'GST %', 'Unit', 'Stock', ...barcodeCols(barcodesOn), 'Category', 'Brand', ...levelCsvHeaders(levels)]}
-              rows={filtered.map((p) => [p.name, isServiceProduct(p) ? 'Service' : 'Goods', p.hsn || '', Number(p.purchasePrice) || 0, Number(p.sellingPrice ?? p.rate) || 0, Number(p.mrp) > 0 ? Number(p.mrp) : '', discountCell(p), Number(p.taxPercent) || 0, p.unit || 'Nos', trackedStock(p) ?? '', ...(barcodesOn ? [p.barcode || ''] : []), p.category || '', p.brand || '', ...levelCsvCells(p, levels)])} />
+              headers={['Name', 'Material ID', 'Type', 'HSN/SAC', 'Purchase price', 'Selling price', 'MRP', 'Default Discount', 'GST %', 'Unit', 'Stock', ...barcodeCols(barcodesOn), 'Category', 'Brand', ...levelCsvHeaders(levels)]}
+              rows={filtered.map((p) => [p.name, materialIdForProduct(p), isServiceProduct(p) ? 'Service' : 'Goods', p.hsn || '', Number(p.purchasePrice) || 0, Number(p.sellingPrice ?? p.rate) || 0, Number(p.mrp) > 0 ? Number(p.mrp) : '', discountCell(p), Number(p.taxPercent) || 0, p.unit || 'Nos', trackedStock(p) ?? '', ...(barcodesOn ? [p.barcode || ''] : []), p.category || '', p.brand || '', ...levelCsvCells(p, levels)])} />
           )}
         </div>
         {bulkEdit && filtered.length > 0 ? (
@@ -594,6 +601,9 @@ export default function InventoryView({ onOpenPurchases }) {
                     </td>
                     <td className="font-medium" title={product.description || ''}>
                       {product.name}
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 400 }} title="Use this Material ID to find the product on invoices and purchases">
+                        {materialIdForProduct(product)}
+                      </div>
                       {(product.category || product.brand) && (
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 400 }}>{[product.category, product.brand].filter(Boolean).join(' · ')}</div>
                       )}

@@ -138,15 +138,16 @@ export default [
 
 <section id="suppliers">
 <h2>Saved suppliers</h2>
-<p><b>Suppliers</b> in the menu (in Stock &amp; buying, after Purchases) opens this list straight away. The ${ui('Suppliers')} button under the Purchases title lists the suppliers you have saved for the business selected in the sidebar: <b>Name</b> (with the address under it), <b>GSTIN</b>, <b>State</b>, <b>Phone</b> and <b>Email</b>. Save the ones you buy from often: on a purchase bill they come first in the <b>Supplier Name</b> list, and picking one fills in the GSTIN, address and Inter-state purchase.</p>
+<p><b>Suppliers</b> in the menu (in Stock &amp; buying, after Purchases) opens this list straight away. The ${ui('Suppliers')} button under the Purchases title lists the suppliers you have saved for the business selected in the sidebar: <b>Name</b> (with the address under it), <b>GSTIN</b>, <b>State</b>, <b>Phone</b>, <b>Email</b> and <b>Credit terms</b>. Save the ones you buy from often: on a purchase bill they come first in the <b>Supplier Name</b> list, and picking one fills in the GSTIN, address and Inter-state purchase.</p>
 <ol class="steps">
   <li><strong>Add</strong>Click ${ui('Add supplier')}. Only <b>Supplier name</b> is required.</li>
   <li><strong>GSTIN</strong>Optional. A full GSTIN is checked (15 characters and its own check digit), and the <b>State</b> fills in from it. Without a GSTIN, pick the state from the list: it decides <b>Inter-state purchase</b> on the bill.</li>
+  <li><strong>Credit terms</strong>Optional. Enter the number of days after a supplier bill before payment is due (for example, <b>10</b> for Net 10). Enter <b>0</b> for payment on receipt, or leave it blank if unknown.</li>
   <li><strong>The rest</strong><b>Address</b>, <b>Phone</b>, <b>Email</b> and <b>Drug licence no.</b> (for medicines), all optional. Click ${ui('Save')}.</li>
 </ol>
 <p><b>From a bill:</b> when you save a purchase bill with a new supplier name, that supplier is saved too, with the GSTIN and address on the bill. For suppliers on older or imported bills, ${ui('Add … from your bills')} at the top of this list adds them all at once.</p>
 <p>To save one before the bill, type the name on a purchase bill, and ${ui('Save … as a supplier')} shows under the Supplier Name box. Click it to save that supplier with the GSTIN and address typed on the bill (the state comes from the GSTIN).</p>
-<p>The pencil on a row edits a supplier; the red bin deletes one, after asking. Bills already saved keep the supplier's name, GSTIN and address as they were: editing or deleting a saved supplier changes no bill. Saved suppliers are in your backups with your purchase bills.</p>
+<p>The pencil on a row edits a supplier; the red bin deletes one, after asking. Bills already saved keep the supplier's name, GSTIN and address as they were: editing or deleting a saved supplier changes no bill. The Actual Profit &amp; Loss report uses these default credit terms to estimate a supplier payment date when no payment is recorded for the purchase bill (a due date on the bill takes precedence). Saved suppliers are in your backups with your purchase bills.</p>
 <div class="note tip"><strong>Something wrong?</strong>
 <p><b>"This GSTIN does not look right"</b>: a character is mistyped or missing. Copy it again from the supplier's bill. <b>"… is already saved"</b>: a supplier with that name is in the list already; edit that one.</p></div>
 </section>
@@ -198,7 +199,7 @@ export default [
 <p>Each row of <b>Items</b> is one line of the supplier's bill.</p>
 <div class="table-wrap"><table>
   <tr><th>Column</th><th>What to put in</th></tr>
-  <tr><td><b>Name</b></td><td>The item. As you type, your products and items from earlier bills are suggested (your Products list first). Picking one fills in its <b>HSN</b>, its purchase price as <b>Rate</b>, its <b>MRP</b>, its <b>GST %</b> and <b>Cess %</b>. Use the same name as in Products, so stock goes to the right product.</td></tr>
+  <tr><td><b>Name</b></td><td>The item. As you type, your products and items from earlier bills are suggested (your Products list first). You can enter a product's Material ID to select it exactly. Picking one fills in its <b>HSN</b>, its purchase price as <b>Rate</b>, its <b>MRP</b>, its <b>GST %</b> and <b>Cess %</b>, and links the line so stock goes to the right product.</td></tr>
   <tr><td><b>HSN</b></td><td>The HSN code (goods) or SAC code (services) printed on the supplier's bill.</td></tr>
   <tr><td><b>Qty</b></td><td>How many. Decimals are fine: 2.5 kg, 0.75 m.</td></tr>
   <tr><td><b>Rate</b></td><td>The price of <b>one</b> unit <b>before GST</b>, as on the supplier's bill.</td></tr>
