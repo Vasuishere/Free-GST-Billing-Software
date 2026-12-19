@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
-import { PanelLeftOpen, PanelLeftClose, Home, FileText, Settings, Plus, Users, Package, BarChart3, Wallet, RefreshCw, Receipt, BookOpen, Moon, Sun, Download, X, ShoppingCart, ChevronDown, Building2, Pencil, HelpCircle, Search, Command, Bell, Calculator, Menu, Heart, Banknote, Truck, ClipboardList } from 'lucide-react';
+import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
+import { PanelLeftOpen, PanelLeftClose, Home, FileText, Settings, Plus, Users, Package, BarChart3, Wallet, RefreshCw, Receipt, BookOpen, Moon, Sun, Download, X, ShoppingCart, ChevronDown, Building2, Pencil, HelpCircle, Search, Command, Bell, Calculator, Menu, Heart, Banknote, Truck, ClipboardList, History } from 'lucide-react';
 import { getAllProfilesWithHidden, getProfile, switchBusiness, getEnabledModules, getMenuOrder, getMenuHidden, getMenuDots, onMenuChanged, getAllBills, getAllProducts, getAllRecurring, getStockAlertSettings, runUpdateNow, getLockStatus, visibleProfiles, hasHiddenProfiles, openHiddenCompanies, isOpenedHidden, DATA_SAVED_EVENT } from './store';
 import { isModuleEnabled, localToday, DOCS_URL, trackedStock } from './utils';
 import { isLocalhostOrigin } from './utils/browserApi';
@@ -56,6 +56,9 @@ const CashBook = lazy(() => import('./components/CashBook'));
 const GSTReturns = lazy(() => import('./components/GSTReturns'));
 const IncomeTax = lazy(() => import('./components/IncomeTax'));
 const PurchaseBills = lazy(() => import('./components/PurchaseBills'));
+const SavedSalesDocumentsView = lazy(() => import('./components/SavedSalesDocumentsView'));
+const WarehouseView = lazy(() => import('./components/InventoryViews').then((module) => ({ default: module.WarehouseView })));
+const InventoryTimelineView = lazy(() => import('./components/InventoryViews').then((module) => ({ default: module.InventoryTimelineView })));
 const InquiriesDashboard = lazy(() => import('./components/InquiriesDashboard'));
 const Step1ContactDetails = lazy(() => import('./components/enquiry/Step1ContactDetails'));
 const Step2Requirements = lazy(() => import('./components/enquiry/Step2Requirements'));
@@ -70,7 +73,7 @@ import OfflineModeButton from './components/OfflineModeButton';
 import PhonePairButton from './components/PhonePairButton';
 import { isOfflineMode } from './utils/offlineMode';
 import { startView } from './utils/listPrefs';
-import { pathForView, viewForPath } from './utils/routes';
+import { invoiceEditorFromPath, invoiceEditorPath, pathForView, viewForPath } from './utils/routes';
 import { NEW_PURCHASE_KEY, NEW_PURCHASE_EVENT } from './utils/newPurchase';
 import { backupReminder, readBackupCopy, snoozeBackupReminder } from './utils/backupReminder';
 import BackupReminder from './components/BackupReminder';
@@ -165,21 +168,22 @@ function App() {
     setCurrentView(nextView);
   };
 
+  const navigateToInvoiceEditor = (type, id = null, { replace = false } = {}) => {
+    const path = invoiceEditorPath(type, id);
+    try {
+      if (window.location.pathname !== path) {
+        window.history[replace ? 'replaceState' : 'pushState']({}, '', path);
+      }
+    } catch { /* ignore */ }
+    setCurrentView('new');
+  };
+
   const navigateToEnquiryStep = (slug, { replace = false } = {}) => {
     navigateToView(slug, { replace });
   };
 
   useEffect(() => {
-    const onPopState = () => {
-      const view = viewForPath(window.location.pathname);
-      if (view) setCurrentView(view);
-      else navigateToView('dashboard', { replace: true });
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, [currentView]);
-
-  useEffect(() => {
+    if (currentView === 'new') return;
     try {
       const path = pathForView(currentView);
       if (path && window.location.pathname !== path) window.history.replaceState({}, '', path);
@@ -201,13 +205,60 @@ function App() {
     } catch { /* browser storage off: the menu simply waits for the profile */ }
   }, [profile]);
   const [editingBill, setEditingBill] = useState(() => {
+    const route = invoiceEditorFromPath(window.location.pathname);
+    if (route && !route.id) return null;
     try {
       const saved = sessionStorage.getItem('gst_editingBill');
       return saved ? JSON.parse(saved) : null;
     } catch { return null; }
   });
-  const [newInvoiceType, setNewInvoiceType] = useState('');
+  const [newInvoiceType, setNewInvoiceType] = useState(() => invoiceEditorFromPath(window.location.pathname)?.type || '');
   const [newQuotationReference, setNewQuotationReference] = useState('');
+  const editorRoute = invoiceEditorFromPath(window.location.pathname);
+  const editorDocumentId = editorRoute?.id || null;
+  const editorRouteType = editorRoute?.type || '';
+  useEffect(() => {
+    const onPopState = () => {
+      const view = viewForPath(window.location.pathname);
+      if (view) {
+        if (view === 'new') setNewInvoiceType(invoiceEditorFromPath(window.location.pathname)?.type || '');
+        setCurrentView(view);
+      }
+      else navigateToView('dashboard', { replace: true });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [currentView]);
+
+  const syncInvoiceEditorRoute = useCallback((type) => {
+    setNewInvoiceType(type);
+    if (!['quotation', 'proforma', 'tax-invoice'].includes(type)) return;
+    const id = editingBill && !editingBill._isDuplicate ? editingBill.id : null;
+    const path = invoiceEditorPath(type, id);
+    try {
+      if (window.location.pathname !== path) window.history.replaceState({}, '', path);
+    } catch { /* ignore */ }
+  }, [editingBill]);
+
+  useEffect(() => {
+    if (!editorDocumentId || String(editingBill?.id || '') === editorDocumentId) return undefined;
+    let active = true;
+    getAllBills().then((rows) => {
+      if (!active) return;
+      const bill = rows.find((row) => String(row.id || '') === editorDocumentId);
+      if (bill) {
+        setEditingBill(bill);
+        setNewInvoiceType(bill.invoiceType || bill.data?.invoiceType || editorRouteType);
+        return;
+      }
+      toast('Invoice not found. It may have been deleted or moved to another business.', 'error');
+      const listView = { quotation: 'quotation', proforma: 'proforma', 'tax-invoice': 'invoices' }[editorRouteType];
+      navigateToView(listView || 'dashboard', { replace: true });
+    }).catch((error) => {
+      if (active) toast(`Could not load invoice: ${error?.message || error}`, 'error');
+    });
+    return () => { active = false; };
+  }, [editorDocumentId, editorRouteType, editingBill?.id]);
   const [darkMode, setDarkMode] = useState(() => {
     return localStorage.getItem(THEME_KEY) === 'dark';
   });
@@ -701,13 +752,14 @@ function App() {
     setSidebarAutoHide(on);
     try { localStorage.setItem('freegstbill_sidebarAutoHide', on ? '1' : '0'); } catch { /* private mode */ }
   };
-  const startNewInvoice = (type, quotationReference) => {
+  const startNewInvoice = (type, quotationReference, view = 'new') => {
     setEditorKey((k) => k + 1);
     sessionStorage.removeItem('gst_invoiceDraft');
     setEditingBill(null);
     setNewInvoiceType(type);
     setNewQuotationReference(quotationReference);
-    navigateToView('new');
+    if (view === 'new') navigateToInvoiceEditor(type || 'tax-invoice');
+    else navigateToView(view);
   };
   const handleNewInvoice = () => startNewInvoice('', '');
   const handleNewQuotation = (reference = '') => startNewInvoice('quotation', reference);
@@ -747,7 +799,9 @@ function App() {
     setEditorKey((k) => k + 1);
     sessionStorage.removeItem('gst_invoiceDraft');
     setEditingBill(bill);
-    navigateToView('new');
+    const type = bill.invoiceType || bill.data?.invoiceType || 'tax-invoice';
+    setNewInvoiceType(type);
+    navigateToInvoiceEditor(type, bill.id);
   };
 
   // v1.10.77 (#86) - Print from the Dashboard row: opens the invoice just long
@@ -757,7 +811,9 @@ function App() {
     setEditorKey((k) => k + 1);
     sessionStorage.removeItem('gst_invoiceDraft');
     setEditingBill({ ...bill, _printOnOpen: true });
-    navigateToView('new');
+    const type = bill.invoiceType || bill.data?.invoiceType || 'tax-invoice';
+    setNewInvoiceType(type);
+    navigateToInvoiceEditor(type, bill.id);
   };
 
   const handleDuplicateInvoice = (bill) => {
@@ -766,7 +822,9 @@ function App() {
     const clone = JSON.parse(JSON.stringify(bill));
     clone._isDuplicate = true;
     setEditingBill(clone);
-    navigateToView('new');
+    const type = bill.invoiceType || bill.data?.invoiceType || 'tax-invoice';
+    setNewInvoiceType(type);
+    navigateToInvoiceEditor(type);
   };
 
   // v1.10.85 (#135) - also quotation -> sales order, and a sales order's
@@ -778,7 +836,9 @@ function App() {
     clone._isDuplicate = true;
     clone._convertToType = clone._convertToType || type;
     setEditingBill(clone);
-    navigateToView('new');
+    const editorType = clone._convertToType || clone.invoiceType || 'tax-invoice';
+    setNewInvoiceType(editorType);
+    navigateToInvoiceEditor(editorType);
   };
 
   // Pull the user's module preferences once per render. Re-mount happens
@@ -804,15 +864,23 @@ function App() {
   useEffect(() => {
     const map = {
       new: 'invoicing',
+      invoices: 'invoicing',
+      creditnote: 'invoicing',
+      quotation: 'invoicing',
+      proforma: 'invoicing',
       clients: 'clients',
       vendors: 'purchases',
       inventory: 'inventory',
+      warehouse: 'inventory',
+      inventoryTimeline: 'inventory',
       inquiries: 'inquiries',
       '/enquiry/step-1-contact-details': 'inquiries',
       '/enquiry/step-2-requirements': 'inquiries',
       '/enquiry/step-3-review': 'inquiries',
       expenses: 'expenses',
       purchases: 'purchases',
+      'purchase-orders': 'purchases',
+      'debit-notes': 'purchases',
       suppliers: 'purchases',
       recurring: 'recurring',
       receipts: 'receipts',
@@ -835,15 +903,15 @@ function App() {
     // title keep "Dashboard" (`title`), as the page header does.
     dashboard: { icon: Home, label: 'Dashboard', title: 'Dashboard' },
     new: { icon: Plus, label: 'New Invoice', onClick: handleNewInvoice },
-    clients: { icon: Users, label: 'Clients & Vendors' },
+    clients: { icon: Users, label: 'Clients' },
     inventory: { icon: Package, label: 'Products' },
     expenses: { icon: Wallet, label: 'Expenses' },
     purchases: { icon: ShoppingCart, label: 'Purchases' },
     inquiries: { icon: ClipboardList, label: 'Inquiries' },
     // v1.10.88 - Purchases, opened on its Suppliers tab.
-    suppliers: { icon: Truck, label: 'Suppliers' },
-    recurring: { icon: RefreshCw, label: 'Recurring' },
-    receipts: { icon: Receipt, label: 'Receipts' },
+    suppliers: { icon: Truck, label: 'Vendors' },
+    recurring: { icon: RefreshCw, label: 'Recurring Invoice' },
+    receipts: { icon: Receipt, label: 'Payments' },
     cashbook: { icon: Banknote, label: 'Cash & bank' },
     reports: { icon: BarChart3, label: 'Reports' },
     filing: { icon: BookOpen, label: 'GST Returns' },
@@ -854,6 +922,54 @@ function App() {
   };
   const navItems = menu.filter(m => m.section === 'main').map(m => ({ id: m.id, ...NAV_EXTRAS[m.id] }));
   const bottomIds = menu.filter(m => m.section === 'bottom').map(m => m.id);
+  const navById = new Map(navItems.map((item) => [item.id, item]));
+  const sidebarItem = (sourceId, id, label, view, extra = {}) => {
+    const source = navById.get(sourceId);
+    if (!source || menuHidden.includes(sourceId)) return null;
+    return { ...source, ...extra, id, dotId: sourceId, label, view: view || sourceId };
+  };
+  const sidebarGroup = (id, label, items) => {
+    const visible = items.filter(Boolean);
+    return visible.length ? { type: 'group', id, label, items: visible } : null;
+  };
+  const sidebarSingle = (sourceId, id, label, view) => {
+    const item = sidebarItem(sourceId, id, label, view);
+    return item ? { type: 'item', item } : null;
+  };
+  const sidebarSections = [
+    sidebarSingle('dashboard', 'dashboard', 'Dashboard', 'dashboard'),
+    sidebarGroup('sales', 'Sales', [
+      sidebarItem('new', 'new', 'Invoice', 'invoices', { onClick: null }),
+      sidebarItem('new', 'creditnote', 'Credit Note', 'creditnote', { onClick: () => startNewInvoice('credit-note', '', 'creditnote') }),
+    ]),
+    sidebarGroup('purchase', 'Purchase', [
+      sidebarItem('purchases', 'purchases', 'Purchases Bill', 'purchases'),
+      showIfModule('purchaseOrders') ? sidebarItem('purchases', 'purchase-orders', 'Purchase Orders', 'purchase-orders') : null,
+      sidebarItem('purchases', 'debit-notes', 'Debit Notes', 'debit-notes'),
+    ]),
+    sidebarGroup('quotation', 'Quotation', [
+      sidebarItem('new', 'quotation', 'Quotations', 'quotation', { onClick: null }),
+      sidebarItem('new', 'proforma', 'Pro Forma Invoice', 'proforma', { onClick: null }),
+      sidebarItem('recurring', 'recurring', 'Recurring Invoice', 'recurring'),
+    ]),
+    sidebarSingle('inquiries', 'inquiries', 'Inquiries', 'inquiries'),
+    sidebarSingle('expenses', 'expenses', 'Expenses', 'expenses'),
+    sidebarSingle('inventory', 'inventory', 'Products', 'inventory'),
+    sidebarGroup('inventory', 'Inventory', [
+      sidebarItem('inventory', 'warehouse', 'Warehouse', 'warehouse', { icon: Building2 }),
+      sidebarItem('inventory', 'inventoryTimeline', 'Timeline', 'inventoryTimeline', { icon: History }),
+    ]),
+    sidebarSingle('receipts', 'receipts', 'Payments', 'receipts'),
+    sidebarSingle('clients', 'clients', 'Clients', 'clients'),
+    sidebarSingle('suppliers', 'suppliers', 'Vendors', 'suppliers'),
+    sidebarGroup('money-reports', 'Money & Reports', [
+      sidebarItem('expenses', 'expenses-money', 'Expenses', 'expenses'),
+      sidebarItem('cashbook', 'cashbook', 'Cash & Bank', 'cashbook'),
+      sidebarItem('reports', 'reports', 'Reports', 'reports'),
+      sidebarItem('filing', 'filing', 'GST Returns', 'filing'),
+      sidebarItem('incometax', 'incometax', 'Income Tax', 'incometax'),
+    ]),
+  ].filter(Boolean);
   // v1.10.86 - red dots in the menu: the bell's live sections (so "Mark all
   // as read" clears both), an update, and "New" on screens still in the menu.
   // Only items that are switched on; one taken out of the menu shows on its
@@ -1280,8 +1396,8 @@ function App() {
 
         <nav className="sidebar-nav">
           {/* v1.10.86 - in groups that open and close; arranged in Customise menu (the pencil). */}
-          <SidebarMenu items={navItems.filter(i => !menuHidden.includes(i.id))} currentView={currentView} dots={dots}
-            onPick={(item) => (item.onClick ? item.onClick() : navigateToView(item.id))} />
+          <SidebarMenu sections={sidebarSections} currentView={currentView} dots={dots}
+            onPick={(item) => (item.onClick ? item.onClick() : navigateToView(item.view))} />
           <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
             {/* Update-available banner — only shows when GitHub has a newer version
                 AND the user hasn't already dismissed THIS specific version. New
@@ -1365,15 +1481,18 @@ function App() {
         {currentView === 'dashboard' && (
           <Dashboard onNew={handleNewInvoice} onNewEnquiry={() => navigateToEnquiryStep('/enquiry/step-1-contact-details')} onEdit={handleEditInvoice} onPrint={handlePrintInvoice} onDuplicate={handleDuplicateInvoice} onConvert={handleConvertToInvoice} onOpenProducts={() => navigateToView('inventory')} onOpenPurchases={() => navigateToView('purchases')} onOpenSettings={() => navigateToView('settings')} onOpenGuide={openDocs} onOpenSupport={() => navigateToView('support')} activeProfile={profile} onOpenCashAccounts={openCashAccounts} />
         )}
-        {currentView === 'new' && (
-          <InvoiceGenerator
-            key={editorKey}
-            onBack={() => { setEditingBill(null); setNewInvoiceType(''); setNewQuotationReference(''); navigateToView('dashboard'); }}
-            profile={profile} editingBill={editingBill}
-            startInvoiceType={newInvoiceType}
-            initialQuotationReference={newQuotationReference}
-            onNew={handleNewInvoice}
-          />
+        {['new', 'creditnote'].includes(currentView) && (
+          editorDocumentId && String(editingBill?.id || '') !== editorDocumentId ? <ViewLoading /> : (
+            <InvoiceGenerator
+              key={editorKey}
+              onBack={() => { setEditingBill(null); setNewInvoiceType(''); setNewQuotationReference(''); navigateToView('dashboard'); }}
+              profile={profile} editingBill={editingBill}
+              startInvoiceType={newInvoiceType || ({ creditnote: 'credit-note', proforma: 'proforma' }[currentView] || '')}
+              initialQuotationReference={newQuotationReference}
+              onDocumentTypeChange={syncInvoiceEditorRoute}
+              onNew={handleNewInvoice}
+            />
+          )
         )}
         {canMigrateLocal && (
           <div className="notice notice-info" style={{ margin: '0.75rem 1rem 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -1410,6 +1529,24 @@ function App() {
         {/* v1.10.4 — All lazy views under one Suspense boundary. Only the
              matched view's chunk actually loads; others stay unfetched. */}
         <Suspense fallback={<ViewLoading />}>
+        {currentView === 'quotation' && (
+          <SavedSalesDocumentsView key={businessKey} activeProfile={profile} onNew={() => handleNewQuotation()} onEdit={handleEditInvoice} />
+        )}
+        {currentView === 'invoices' && (
+          <SavedSalesDocumentsView key={businessKey} activeProfile={profile}
+            invoiceType="tax-invoice" title="Sales" numberLabel="Invoice No."
+            noun="tax invoice" nouns="tax invoices" newLabel="New Tax Invoice"
+            emptyLabel="No tax invoices have been created yet."
+            onNew={() => startNewInvoice('tax-invoice', '')} onEdit={handleEditInvoice}
+            onSettings={() => navigateToView('settings')} />
+        )}
+        {currentView === 'proforma' && (
+          <SavedSalesDocumentsView key={businessKey} activeProfile={profile}
+            invoiceType="proforma" title="Pro Forma Invoices" numberLabel="Pro Forma No."
+            noun="pro-forma invoice" nouns="pro-forma invoices" newLabel="New Pro Forma Invoice"
+            emptyLabel="No pro-forma invoices have been created yet."
+            onNew={() => startNewInvoice('proforma', '')} onEdit={handleEditInvoice} />
+        )}
         {(currentView === 'clients' || currentView === 'vendors') && (
           <ClientsView
             key={businessKey}
@@ -1427,6 +1564,8 @@ function App() {
           // v1.10.83 (#115) - remounted per business, like the screens below, so its production list follows the switch.
           <InventoryView key={businessKey} onOpenPurchases={() => navigateToView('purchases')} />
         )}
+        {currentView === 'warehouse' && <WarehouseView key={businessKey} />}
+        {currentView === 'inventoryTimeline' && <InventoryTimelineView key={businessKey} />}
         {/* v1.10.66 (#64 item 1) — `key={businessKey}` remounts these screens
             when the business changes. Each reads the business once when it
             opens, so a switch left the previous company's records on screen,
@@ -1435,8 +1574,9 @@ function App() {
         {currentView === 'expenses' && (
           <ExpenseTracker key={businessKey} />
         )}
-        {currentView === 'purchases' && (
-          <PurchaseBills key={businessKey} onOpenGstReturns={() => navigateToView('filing')} startTab="bills" />
+        {['purchases', 'purchase-orders', 'debit-notes'].includes(currentView) && (
+          <PurchaseBills key={businessKey} onOpenGstReturns={() => navigateToView('filing')}
+            startTab={currentView === 'purchase-orders' ? 'orders' : currentView === 'debit-notes' ? 'returns' : 'bills'} />
         )}
         {currentView === 'inquiries' && (
           <InquiriesDashboard
@@ -1466,8 +1606,7 @@ function App() {
         {/* v1.10.88 - Suppliers in the menu is this same screen, opened on its
             Suppliers tab. */}
         {currentView === 'suppliers' && (
-          <PurchaseBills key={businessKey} onOpenGstReturns={() => navigateToView('filing')}
-            startTab={currentView === 'suppliers' ? 'suppliers' : 'bills'} />
+          <PurchaseBills key={businessKey} onOpenGstReturns={() => navigateToView('filing')} startTab="suppliers" />
         )}
         {currentView === 'recurring' && (
           <RecurringInvoices key={businessKey} onEdit={handleEditInvoice} />

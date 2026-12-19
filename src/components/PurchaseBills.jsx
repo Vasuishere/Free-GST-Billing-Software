@@ -2,7 +2,8 @@ import { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { ShoppingCart, Plus, Edit3, Trash2, Search, X, Save, Download, Wand2, Eye, ClipboardList, IndianRupee, RotateCcw, FileText, CheckCircle, UserPlus, ArrowLeft } from 'lucide-react';
 import HelpButton from './HelpButton';
 import PageHeader, { BarButton } from './PageHeader';
-import { getAllPurchases, savePurchase, deletePurchase, getAllProducts, saveProduct, getProfile, getEnabledModules, getAllPurchaseOrders, savePurchaseOrder, getNextPoNumber, getAllDebitNotes, saveDebitNote } from '../store';
+import { getAllPurchases, savePurchase, deletePurchase, getAllProducts, saveProduct, getProfile, getEnabledModules, getAllPurchaseOrders, savePurchaseOrder, getNextPoNumber, getAllDebitNotes, saveDebitNote, getAllInquiries } from '../store';
+import { poLinesFromInquiry } from '../utils/inquiries';
 import { formatCurrency, getFYOptions, belongsToProfile, isUnassignedToBusiness, isInterstateSupply, localToday, roundQty, splitPurchaseTax, isModuleEnabled, businessKeyOf, getAllUnits, TDS_SECTIONS_2025, tdsSectionsFor, movedSection, sectionShort } from '../utils';
 import { purchaseTdsFor } from '../utils/tdsRules';
 import PurchaseTdsFields from './PurchaseTdsFields';
@@ -258,6 +259,10 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
   // comes through here: the form as it opened is kept, so leaving asks only
   // when something was changed. The PO number filled in a moment later is not
   // a change.
+  const [poReqNumber, setPoReqNumber] = useState('');
+  const [poLookupBusy, setPoLookupBusy] = useState(false);
+  const [poInquiryContext, setPoInquiryContext] = useState(null);
+
   const formStartRef = useRef('');
   const formRef = useRef(form);
   formRef.current = form;
@@ -266,6 +271,8 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
     setForm(next);
     setEditingId(id);
     setShowForm(true);
+    setPoReqNumber('');
+    setPoInquiryContext(null);
     formStartRef.current = formSnap(next);
     requestAnimationFrame(() => document.querySelector('.main-content')?.scrollTo?.(0, 0));
   };
@@ -559,6 +566,7 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
       supplierGstin: po.supplierGstin || '',
       interstate: !!po.interstate,
       note: po.note || '',
+      requisitionNumber: po.requisitionNumber || '',
       costCentre: po.costCentre || '',
       costCentreName: po.costCentreName || '',
       items: po.items?.length ? po.items.map(i => ({ ...i })) : [{ ...emptyItem }],
@@ -636,6 +644,7 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
         ownerName: existing ? (existing.ownerName || '') : (ownerProfile?.businessName || ''),
         items,
         note: (form.note || '').trim(),
+        ...(form.requisitionNumber ? { requisitionNumber: form.requisitionNumber } : {}),
         // v1.10.83 (#112) - cost centre on the order too (cleared when unpicked:
         // undefined drops the old value from the saved file).
         costCentre: undefined,
@@ -658,8 +667,71 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
   const closeForm = () => {
     setShowForm(false);
     setEditingId(null);
+    setPoReqNumber('');
+    setPoInquiryContext(null);
     setForm({ ...emptyForm, items: [{ ...emptyItem }] });
     formStartRef.current = '';
+  };
+
+  const applyPoVendor = (vendorName, inquiryOverride = null, productsOverride = null) => {
+    const inq = inquiryOverride || poInquiryContext?.inquiry;
+    if (!inq) return;
+    const mapped = poLinesFromInquiry(inq, productsOverride || products, vendorName);
+    setForm(prev => ({
+      ...prev,
+      requisitionNumber: inq.requisitionNumber || prev.requisitionNumber || '',
+      items: mapped.items.length ? mapped.items : prev.items,
+    }));
+    if (vendorName) updateSupplierName(vendorName);
+    setPoInquiryContext({
+      inquiry: inq,
+      comparison: mapped.comparison,
+      selectedVendor: mapped.appliedVendorName || '',
+    });
+  };
+
+  const loadPoInquiry = async () => {
+    const reference = poReqNumber.trim();
+    if (!reference || poLookupBusy) return;
+    setPoLookupBusy(true);
+    try {
+      const [inquiries, latestProducts] = await Promise.all([getAllInquiries(), getAllProducts()]);
+      const inquiry = (Array.isArray(inquiries) ? inquiries : []).find(
+        (entry) => String(entry.requisitionNumber || '').trim().toLowerCase() === reference.toLowerCase()
+      );
+      if (!inquiry) {
+        toast(`No inquiry found for requisition number ${reference}.`, 'error');
+        return;
+      }
+      const mapped = poLinesFromInquiry(inquiry, latestProducts);
+      if (!mapped.items.length) {
+        toast(`Inquiry ${inquiry.requisitionNumber} has no usable items.`, 'error');
+        return;
+      }
+      setProducts(latestProducts);
+      setForm(prev => ({
+        ...prev,
+        requisitionNumber: inquiry.requisitionNumber,
+        items: mapped.items,
+      }));
+      if (mapped.appliedVendorName) updateSupplierName(mapped.appliedVendorName);
+      setPoInquiryContext({
+        inquiry,
+        comparison: mapped.comparison,
+        selectedVendor: mapped.appliedVendorName || '',
+      });
+      const best = mapped.comparison.bestVendor;
+      toast(
+        best
+          ? `Imported ${mapped.items.length} item${mapped.items.length === 1 ? '' : 's'} from ${inquiry.requisitionNumber}. Suggested vendor: ${best.vendorName} (${formatCurrency(best.total)}).`
+          : `Imported ${mapped.items.length} item${mapped.items.length === 1 ? '' : 's'} from ${inquiry.requisitionNumber}.`,
+        'success'
+      );
+    } catch (err) {
+      toast(err?.message || 'Could not load the inquiry.', 'error');
+    } finally {
+      setPoLookupBusy(false);
+    }
   };
   // #255 - leaving the page (Back, Cancel, Esc, a menu item) asks first when
   // something was changed since it opened.
@@ -1726,6 +1798,113 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
               </label>
             )}
           </div>
+          {isPo && !editingId && (
+            <div style={{ padding: '0.75rem', marginBottom: '0.85rem', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--bg)' }}>
+              <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.55rem', flexWrap: 'wrap' }}>
+                <div style={{ flex: '1 1 220px' }}>
+                  <label className="form-label" htmlFor="po-inquiry-reference">Import items from Requisition No.</label>
+                  <input
+                    id="po-inquiry-reference"
+                    type="text"
+                    className="form-input"
+                    value={poReqNumber}
+                    onChange={(e) => setPoReqNumber(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); loadPoInquiry(); } }}
+                    placeholder="e.g. IRN-20261205-0001"
+                    autoComplete="off"
+                  />
+                </div>
+                <button type="button" className="btn btn-secondary" onClick={loadPoInquiry} disabled={poLookupBusy || !poReqNumber.trim()}>
+                  {poLookupBusy ? 'Loading…' : 'Load Inquiry Items'}
+                </button>
+              </div>
+              {poInquiryContext && (() => {
+                const { inquiry, comparison, selectedVendor } = poInquiryContext;
+                const { vendors, bestVendor, perItemLowest } = comparison;
+                const itemCount = (inquiry.items || []).filter(it => it && String(it.itemName || '').trim()).length;
+                if (vendors.length === 0) {
+                  return (
+                    <p style={{ margin: '0.55rem 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      Loaded from <strong>{inquiry.requisitionNumber}</strong>. No vendor quotes have been entered for this inquiry yet.
+                    </p>
+                  );
+                }
+                return (
+                  <div style={{ marginTop: '0.75rem', paddingTop: '0.7rem', borderTop: '1px solid var(--border)' }}>
+                    {bestVendor && (
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap', padding: '0.5rem 0.65rem', borderRadius: 6, background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.35)', marginBottom: '0.6rem', fontSize: '0.8rem' }}>
+                        <span>
+                          Suggested lowest-price vendor for <strong>{inquiry.requisitionNumber}</strong>:{' '}
+                          <strong>{bestVendor.vendorName}</strong> — <strong>{formatCurrency(bestVendor.total)}</strong>
+                          {' '}({bestVendor.coversAll ? 'all items' : `${bestVendor.quotedCount}/${bestVendor.itemCount} items`}, incl. GST)
+                        </span>
+                        {selectedVendor !== bestVendor.vendorName && (
+                          <button type="button" className="btn btn-primary" style={{ padding: '0.25rem 0.6rem', fontSize: '0.76rem' }} onClick={() => applyPoVendor(bestVendor.vendorName)}>
+                            Use {bestVendor.vendorName}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    <div className="table-scroll">
+                      <table className="data-table" style={{ fontSize: '0.78rem', marginBottom: 0 }}>
+                        <thead>
+                          <tr>
+                            <th>Vendor</th>
+                            <th>Items quoted</th>
+                            <th style={{ textAlign: 'right' }}>Subtotal</th>
+                            <th style={{ textAlign: 'right' }}>GST</th>
+                            <th style={{ textAlign: 'right' }}>Total</th>
+                            <th className="col-center">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {vendors.map((v) => {
+                            const isBest = bestVendor?.vendorName === v.vendorName;
+                            const isSelected = selectedVendor === v.vendorName;
+                            return (
+                              <tr key={v.vendorName} style={isBest ? { background: 'rgba(16, 185, 129, 0.05)' } : undefined}>
+                                <td className="font-medium">
+                                  {v.vendorName}
+                                  {isBest && (
+                                    <span style={{ marginLeft: 6, fontSize: '0.68rem', padding: '0.1rem 0.35rem', borderRadius: 4, background: 'rgba(16, 185, 129, 0.18)', color: '#059669', fontWeight: 600 }}>
+                                      Lowest
+                                    </span>
+                                  )}
+                                </td>
+                                <td>{v.quotedCount} / {itemCount}</td>
+                                <td style={{ textAlign: 'right' }}>{formatCurrency(v.subtotal)}</td>
+                                <td style={{ textAlign: 'right' }}>{formatCurrency(v.tax)}</td>
+                                <td style={{ textAlign: 'right' }} className="font-bold">{formatCurrency(v.total)}</td>
+                                <td className="col-center">
+                                  <button
+                                    type="button"
+                                    className={`btn ${isSelected ? 'btn-primary' : 'btn-secondary'}`}
+                                    style={{ padding: '0.2rem 0.55rem', fontSize: '0.74rem' }}
+                                    onClick={() => applyPoVendor(v.vendorName)}
+                                  >
+                                    {isSelected ? 'Selected' : 'Apply'}
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    {Object.keys(perItemLowest).length > 0 && (
+                      <div style={{ marginTop: '0.45rem', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                        Lowest per item:{' '}
+                        {(inquiry.items || [])
+                          .filter((it) => perItemLowest[it.id])
+                          .map((it) => `${it.itemName}: ${perItemLowest[it.id].vendorName} (${formatCurrency(perItemLowest[it.id].rate)})`)
+                          .join(' · ')}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
           {/* #242 - each box keeps a readable width; a narrow page wraps the
               line onto two rows, and then every line shows its labels. */}
           <div className="purchase-items">

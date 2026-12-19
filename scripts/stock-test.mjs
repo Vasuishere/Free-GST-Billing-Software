@@ -15,6 +15,7 @@ import { billFormFromPo, poRemainingItems } from '../src/utils/purchaseOrders.js
 import { orderProgress, orderRemainingItems, orderToInvoice } from '../src/utils/salesOrders.js';
 import { lockProblem } from '../src/utils/periodLock.js';
 import { productsCsvToList } from '../src/utils/listCsv.js';
+import { stockTimeline } from '../src/utils/stockTimeline.js';
 
 let passed = 0, failed = 0;
 function eq(actual, expected, label) {
@@ -28,6 +29,20 @@ const shirt = { id: 'shirt', name: 'DiceCodes Formal Shirt', unit: 'Pcs', sellin
 const tee = { id: 'tee', name: 'DiceCodes Tee', unit: 'Pcs', sellingPrice: 300, purchasePrice: 150, stock: 0, category: 'garments > men', brand: 'dicewear' };
 const repair = { id: 'fix', name: 'Repair', kind: 'service', unit: 'Hrs', sellingPrice: 500 };
 const products = [pen, shirt, tee, repair];
+
+console.log('\nInventory timeline movements');
+const timeline = stockTimeline({
+  products: [pen],
+  bills: [{ id: 'sale-1', invoiceNumber: 'INV/1', invoiceType: 'tax-invoice', invoiceDate: '2026-11-12', data: { stockApplied: { pen: -2 } } }],
+  purchases: [{ id: 'purchase-1', date: '2026-11-11', invoiceNumber: 'PB/1', items: [{ productId: 'pen', name: pen.name, quantity: 3 }] }],
+  productions: [{ id: 'production-1', date: '2026-11-10', stockApplied: { pen: 4 } }],
+  debitNotes: [{ id: 'debit-1', date: '2026-11-09', dnNumber: 'DN/1', stockApplied: { pen: -1 } }],
+  adjustments: [{ id: 'adjustment-1', date: '2026-11-08', stockApplied: { pen: -2 } }],
+});
+eq(timeline.map(({ type, quantity, reference }) => [type, quantity, reference]), [
+  ['Invoice', -2, 'INV/1'], ['Purchase', 3, 'PB/1'], ['Production', 4, 'production-1'],
+  ['Debit Note', -1, 'DN/1'], ['Stock Adjustment', -2, 'adjustment-1'],
+], 'timeline signs, references and order match the recorded stock changes');
 
 console.log('\n[#148] Alternate units on a product');
 eq([hasAltUnit(pen), hasAltUnit(shirt), altUnitText(pen)], [true, false, '1 Box = 12 Pcs'], 'a second unit, and its line of text');

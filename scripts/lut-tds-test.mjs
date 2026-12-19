@@ -112,6 +112,31 @@ console.log('\n[LUT] E-Way Bill');
   eq(msg.includes('Settings → Business'), true, 'A missing business PIN says where to fill it');
   try { generateEWayBillJSON(profile, { ...sezClient, pin: '' }, {}, items, t, 'tax-invoice', {}); } catch (e) { msg = e.message; }
   eq(msg.includes('Billed To'), true, "A missing client PIN says where to fill it");
+
+  // Multiple dispatch addresses: primary GST address + warehouses / other dispatch locations.
+  const multiDispatchProfile = {
+    ...profile,
+    defaultDispatchId: 'wh-surat',
+    dispatchAddresses: [
+      { id: 'wh-surat', label: 'Surat Warehouse', address: 'Plot 12, GIDC Sachin', city: 'Surat', state: 'Gujarat', pin: '394230' },
+      { id: 'wh-pune', label: 'Pune Depot', address: 'Chakan MIDC Phase 2', city: 'Pune', state: 'Maharashtra', pin: '410501' },
+    ],
+  };
+  const defBill = generateEWayBillJSON(multiDispatchProfile, sezClient, {}, items, t, 'tax-invoice').billLists[0];
+  eq([defBill.transactionType, defBill.fromStateCode, defBill.actFromStateCode, defBill.fromPlace, defBill.fromPincode],
+    [3, 29, 24, 'Surat', 394230], 'Default dispatch address supplies Dispatch From while primary GSTIN stays Bill From');
+  const puneBill = generateEWayBillJSON(multiDispatchProfile, sezClient, {}, items, t, 'tax-invoice', { dispatchFrom: 'wh-pune' }).billLists[0];
+  eq([puneBill.transactionType, puneBill.actFromStateCode, puneBill.fromPlace, puneBill.fromPincode],
+    [3, 27, 'Pune', 410501], 'Selecting another dispatch address uses its address, city, state and PIN');
+  const primaryBill = generateEWayBillJSON(multiDispatchProfile, sezClient, {}, items, t, 'tax-invoice', { dispatchFrom: 'office' }).billLists[0];
+  eq([primaryBill.transactionType, primaryBill.actFromStateCode, primaryBill.fromPincode],
+    [1, 29, 560001], 'Picking Primary (office) uses the GST-registered address');
+  let badMulti = false;
+  try {
+    generateEWayBillJSON({ ...multiDispatchProfile, dispatchAddresses: [{ id: 'wh-bad', label: 'Bad', address: 'X', city: 'Y', state: 'Gujarat', pin: '' }] },
+      sezClient, {}, items, t, 'tax-invoice', { dispatchFrom: 'wh-bad' });
+  } catch (e) { badMulti = e.message.includes('dispatch address'); }
+  eq(badMulti, true, 'Incomplete dispatch address blocks E-Way Bill export');
 }
 
 console.log('\n[TCS] Section 52 rate');

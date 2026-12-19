@@ -3,7 +3,7 @@
 //
 // Run: `node scripts/po-test.mjs`
 
-import { purchaseTotals, poStatus, poRemainingItems, billFormFromPo, poCounterKey, formatPoNumber } from '../src/utils/purchaseOrders.js';
+import { purchaseTotals, poStatus, poRemainingItems, poLineProgress, billFormFromPo, poCounterKey, formatPoNumber } from '../src/utils/purchaseOrders.js';
 import { nextCounterValue, splitPurchaseTax, seriesNumberOf, formatDocNumber } from '../src/utils.js';
 
 let passed = 0, failed = 0;
@@ -86,6 +86,15 @@ console.log('\n[#145] A hand-typed number that fits the series moves the counter
   eq(seriesNumberOf('INV/007', plain), 7, 'A series without the year: INV/007 is 7');
   eq(seriesNumberOf('INV/2026-27/007', plain), null, 'Year added where the series has none: left alone');
   eq(seriesNumberOf('DC/0042', () => `DC/${Math.random().toString(36).slice(2, 8)}`), null, 'Random numbering: never followed');
+}
+
+console.log('\n[PO] Ordered, received and pending progress');
+{
+  const order100 = { id: 'po-100', items: [{ name: 'Steel Rod', quantity: 100, rate: 50, taxPercent: 18 }] };
+  const bill70 = { id: 'pb-70', fromPo: 'po-100', items: [{ name: 'Steel Rod', quantity: 70, rate: 50, taxPercent: 18 }] };
+  const prog = poLineProgress(order100, [bill70]);
+  eq([prog.totalOrdered, prog.totalReceived, prog.totalPending], [100, 70, 30], '100 ordered, 70 billed -> 70 received, 30 pending');
+  eq(prog.lines.map((l) => [l.ordered, l.received, l.pending]), [[100, 70, 30]], 'Line progress shows ordered 100, received 70, pending 30');
 }
 
 console.log('\n────────────────────────────────────────');

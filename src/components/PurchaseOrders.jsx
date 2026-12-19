@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { ClipboardList, Search, X, Eye, Edit3, Copy, Ban, FileText, Download, Printer, MessageCircle, Mail } from 'lucide-react';
 import ActionsMenu from './ActionsMenu';
 import { formatCurrency, splitPurchaseTax, parseLocalDate, numberToWords } from '../utils';
-import { purchaseTotals, poStatus, PO_STATUS_LABELS, purchaseLineTax } from '../utils/purchaseOrders';
+import { purchaseTotals, poStatus, poLineProgress, PO_STATUS_LABELS, purchaseLineTax } from '../utils/purchaseOrders';
 import { getPrintSettings } from '../utils/printSettings';
 import { sendPdfOnWhatsApp } from '../utils/share';
 import { toast } from './Toast';
@@ -163,7 +163,7 @@ export default function PurchaseOrders({ orders, purchases, ownerProfile, onNew,
   const [statusFilter, setStatusFilter] = useState('');
   const [viewPo, setViewPo] = useState(null);
 
-  const rows = orders.map(po => ({ po, status: poStatus(po, purchases) }));
+  const rows = orders.map(po => ({ po, status: poStatus(po, purchases), progress: poLineProgress(po, purchases) }));
   const q = search.trim().toLowerCase();
   const filtered = rows.filter(({ po, status }) =>
     (!statusFilter || status === statusFilter) &&
@@ -237,7 +237,7 @@ export default function PurchaseOrders({ orders, purchases, ownerProfile, onNew,
                 </tr>
               </thead>
               <tbody>
-                {filtered.map(({ po, status }) => {
+                {filtered.map(({ po, status, progress }) => {
                   // Received and cancelled orders are read-only: View and
                   // Duplicate, as for a converted quotation.
                   const readOnly = status === 'received' || status === 'cancelled';
@@ -249,7 +249,14 @@ export default function PurchaseOrders({ orders, purchases, ownerProfile, onNew,
                       <td className="font-medium">{po.supplierName}</td>
                       <td className="text-muted">{showDate(po.expectedDate) || '-'}</td>
                       <td style={{ textAlign: 'right' }} className="font-bold">{formatCurrency(purchaseTotals(po.items).finalTotal)}</td>
-                      <td><span className="type-badge" style={{ background: sc.bg, color: sc.color }}>{PO_STATUS_LABELS[status]}</span></td>
+                      <td>
+                        <span className="type-badge" style={{ background: sc.bg, color: sc.color }}>{PO_STATUS_LABELS[status]}</span>
+                        {status === 'partly-received' && progress.totalPending > 0 && (
+                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                            {progress.totalReceived}/{progress.totalOrdered} received · {progress.totalPending} pending
+                          </div>
+                        )}
+                      </td>
                       <td>
                         <div className="table-actions" style={{ justifyContent: 'center' }}>
                           <button className="icon-btn icon-btn-blue" onClick={() => setViewPo(po.id)} title="View" aria-label={`View ${po.poNumber}`}><Eye size={15} /></button>
@@ -279,7 +286,9 @@ export default function PurchaseOrders({ orders, purchases, ownerProfile, onNew,
       </div>
 
       {view && (() => {
-        const { po, status } = view;
+        const { po, status, progress } = view;
+        const linkedBills = (purchases || []).filter((b) => po?.id && b?.fromPo === po.id);
+        const showProgress = progress.totalReceived > 0;
         const t = purchaseTotals(po.items);
         const split = splitPurchaseTax(t.tax, !!po.interstate);
         const readOnly = status === 'received' || status === 'cancelled';
@@ -304,15 +313,23 @@ export default function PurchaseOrders({ orders, purchases, ownerProfile, onNew,
               <div style={{ overflowX: 'auto', maxHeight: 260, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6, marginBottom: '1rem' }}>
                 <table className="data-table" style={{ fontSize: '0.82rem', width: '100%', minWidth: 520 }}>
                   <thead>
-                    <tr><th>#</th><th>Description</th><th>HSN</th><th style={{ textAlign: 'right' }}>Qty</th><th>Unit</th><th style={{ textAlign: 'right' }}>Rate</th><th style={{ textAlign: 'right' }}>GST%</th><th style={{ textAlign: 'right' }}>Amount</th></tr>
+                    <tr>
+                      <th>#</th><th>Description</th><th>HSN</th>
+                      <th style={{ textAlign: 'right' }}>{showProgress ? 'Ordered' : 'Qty'}</th>
+                      {showProgress && <th style={{ textAlign: 'right' }}>Received</th>}
+                      {showProgress && <th style={{ textAlign: 'right' }}>Pending</th>}
+                      <th>Unit</th><th style={{ textAlign: 'right' }}>Rate</th><th style={{ textAlign: 'right' }}>GST%</th><th style={{ textAlign: 'right' }}>Amount</th>
+                    </tr>
                   </thead>
                   <tbody>
-                    {(po.items || []).map((it, idx) => (
+                    {progress.lines.map(({ item: it, ordered, received, pending }, idx) => (
                       <tr key={idx}>
                         <td style={muted}>{idx + 1}</td>
                         <td style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>{it.name}</td>
                         <td style={muted}>{it.hsn || '-'}</td>
-                        <td style={{ textAlign: 'right' }}>{it.quantity}</td>
+                        <td style={{ textAlign: 'right' }}>{ordered}</td>
+                        {showProgress && <td style={{ textAlign: 'right', color: '#059669' }}>{received}</td>}
+                        {showProgress && <td style={{ textAlign: 'right', fontWeight: pending > 0 ? 600 : 400, color: pending > 0 ? '#d97706' : 'var(--text-muted)' }}>{pending}</td>}
                         <td style={muted}>{it.unit || ''}</td>
                         <td style={{ textAlign: 'right' }}>{formatCurrency(it.rate || 0)}</td>
                         <td style={{ textAlign: 'right' }}>{Number(it.taxPercent) || 0}%</td>
@@ -336,6 +353,11 @@ export default function PurchaseOrders({ orders, purchases, ownerProfile, onNew,
                 <span style={{ borderTop: '2px solid var(--text)', paddingTop: 6, fontWeight: 700 }}>TOTAL</span>
                 <span style={{ borderTop: '2px solid var(--text)', paddingTop: 6, textAlign: 'right', fontWeight: 700, fontSize: '1.05rem', color: 'var(--text)' }}>{formatCurrency(t.finalTotal)}</span>
               </div>
+              {linkedBills.length > 0 && (
+                <p style={{ fontSize: '0.82rem', ...muted, marginTop: '0.75rem' }}>
+                  Purchase bills recorded: {linkedBills.map((b) => `${b.invoiceNumber || 'Draft'}${b.date ? ` (${showDate(b.date)})` : ''}`).join(', ')}
+                </p>
+              )}
               {po.note && <p style={{ fontSize: '0.82rem', ...muted, marginTop: '1rem', whiteSpace: 'pre-wrap' }}>Notes / terms: {po.note}</p>}
               <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '0.5rem', marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--border)' }}>
                 <button className="btn btn-secondary" onClick={close} title="Close this purchase order">Close</button>

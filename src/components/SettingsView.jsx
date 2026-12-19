@@ -32,6 +32,7 @@ import CostCentreSettings from './CostCentreSettings';
 import { BusinessTypePanel, FeaturesPanel, useFeatureDraft } from './FeatureSettings';
 import { BUSINESS_SETTINGS_EVENT, takeSettingsOf } from '../utils/businessSwitch';
 import { liveBusiness } from '../utils/bizKeys';
+import { getDispatchAddresses, getDefaultDispatchId, createEmptyDispatchAddress } from '../utils/dispatchAddresses';
 import { rekeyCentres } from '../utils/costCentres';
 import InvoiceNumberSettings from './InvoiceNumberSettings';
 import InvoiceStartSettings from './InvoiceStartSettings';
@@ -1294,51 +1295,158 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
                 <label className="form-label">Phone</label>
                 <input type="text" name="phone" className="form-input" value={profile.phone} onChange={handleChange} />
               </div>
-              {/* #241 - a godown the goods leave from, for e-way bills (Dispatch From). */}
-              {(profile.country || 'India') === 'India' && (
-                <div id="godown" className="form-group full-width" style={{ background: 'var(--bg-secondary)', padding: '0.85rem 1rem', borderRadius: 8, border: '1px solid var(--border)' }}>
-                  <label className="form-label" style={{ marginBottom: 6 }}>E-way bill dispatch address <HelpButton title="E-way bill dispatch address" doc="invoices#eway-bill" size={16} style={{ marginLeft: 6 }} /></label>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: 8 }}
-                    title="Tick when goods leave from a godown and not from the address above. E-way bills then show the godown as Dispatch From.">
-                    <input type="checkbox" id="use-warehouse" name="useWarehouse"
-                      checked={!!profile.useWarehouse}
-                      onChange={(e) => setProfile(p => ({ ...p, useWarehouse: e.target.checked }))} />
-                    <label htmlFor="use-warehouse" style={{ fontSize: '0.82rem', margin: 0 }}>
-                      Goods leave from a separate godown
-                    </label>
-                  </div>
-                  <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', margin: '0 0 0.6rem' }}>
-                    The e-way bill file shows this business and GSTIN as Bill From, and the godown as Dispatch From. You can still pick Office for one bill beside the E-Way Bill button.
-                  </p>
-                  {profile.useWarehouse && (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.6rem' }}>
-                      <div style={{ gridColumn: '1 / -1' }}>
-                        <label className="form-label" htmlFor="warehouse-address" style={{ fontSize: '0.72rem' }}>Godown address</label>
-                        <textarea id="warehouse-address" rows="2" name="warehouseAddress" className="form-input" value={profile.warehouseAddress || ''} onChange={handleChange}
-                          title="Street address of the godown the goods leave from" />
-                      </div>
-                      <div>
-                        <label className="form-label" htmlFor="warehouse-city" style={{ fontSize: '0.72rem' }}>City</label>
-                        <input id="warehouse-city" type="text" name="warehouseCity" className="form-input" value={profile.warehouseCity || ''} onChange={handleChange}
-                          title="City of the godown" />
-                      </div>
-                      <div>
-                        <label className="form-label" htmlFor="warehouse-pin" style={{ fontSize: '0.72rem' }}>PIN code</label>
-                        <input id="warehouse-pin" type="text" name="warehousePin" className="form-input" inputMode="numeric" maxLength={6} value={profile.warehousePin || ''} onChange={handleChange}
-                          placeholder="6 digits" title="Six-digit PIN code of the godown" />
-                      </div>
-                      <div>
-                        <label className="form-label" htmlFor="warehouse-state" style={{ fontSize: '0.72rem' }}>State</label>
-                        <select id="warehouse-state" name="warehouseState" className="form-input" value={profile.warehouseState || ''} onChange={handleChange}
-                          title="State of the godown (the e-way bill's actual from state)">
-                          <option value="">Select state</option>
-                          {getStatesForCountry('India').map(state => <option key={state} value={state}>{state}</option>)}
-                        </select>
-                      </div>
+              {/* #241 - multiple dispatch / warehouse addresses for e-way bills (Dispatch From). */}
+              {(profile.country || 'India') === 'India' && (() => {
+                const dispatchList = getDispatchAddresses(profile);
+                const defaultDispatchId = getDefaultDispatchId(profile);
+                const commitDispatch = (nextList, nextDefault = defaultDispatchId) => {
+                  const validDefault = nextDefault && nextDefault !== 'office' && nextList.some((a) => a.id === nextDefault)
+                    ? nextDefault
+                    : 'office';
+                  setProfile((p) => ({
+                    ...p,
+                    dispatchAddresses: nextList,
+                    defaultDispatchId: validDefault,
+                    useWarehouse: false,
+                    warehouseAddress: '',
+                    warehouseCity: '',
+                    warehousePin: '',
+                    warehouseState: '',
+                  }));
+                };
+                const addDispatch = () => {
+                  const next = createEmptyDispatchAddress(dispatchList.length);
+                  commitDispatch([...dispatchList, next], dispatchList.length === 0 ? next.id : defaultDispatchId);
+                };
+                const updateDispatch = (id, patch) => {
+                  commitDispatch(dispatchList.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+                };
+                const removeDispatch = (id) => {
+                  const nextList = dispatchList.filter((a) => a.id !== id);
+                  commitDispatch(nextList, defaultDispatchId === id ? 'office' : defaultDispatchId);
+                };
+                return (
+                  <div id="godown" className="form-group full-width" style={{ background: 'var(--bg-secondary)', padding: '0.85rem 1rem', borderRadius: 8, border: '1px solid var(--border)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: 6 }}>
+                      <label className="form-label" style={{ marginBottom: 0 }}>
+                        Dispatch addresses (Warehouse / Godown) <HelpButton title="E-way bill dispatch address" doc="invoices#eway-bill" size={16} style={{ marginLeft: 6 }} />
+                      </label>
+                      <button type="button" className="btn btn-secondary" onClick={addDispatch} style={{ padding: '0.3rem 0.65rem', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <Plus size={14} /> Add dispatch address
+                      </button>
                     </div>
-                  )}
-                </div>
-              )}
+                    <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', margin: '0 0 0.6rem' }}>
+                      Your primary address above (registered for GST) is always used as Bill From. Add warehouse locations or other dispatch addresses below to pick as Dispatch From on E-Way Bills.
+                    </p>
+                    {dispatchList.length > 0 && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.65rem', fontSize: '0.78rem' }}>
+                        <input
+                          type="radio"
+                          id="dispatch-default-office"
+                          name="defaultDispatchId"
+                          checked={defaultDispatchId === 'office'}
+                          onChange={() => commitDispatch(dispatchList, 'office')}
+                        />
+                        <label htmlFor="dispatch-default-office" style={{ margin: 0, cursor: 'pointer' }}>
+                          Use Primary GST address as default for E-Way Bills
+                        </label>
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                      {dispatchList.map((addr, idx) => (
+                        <div key={addr.id} style={{ background: 'var(--bg-primary)', border: '1px solid var(--border)', borderRadius: 6, padding: '0.75rem' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.55rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: '1 1 200px' }}>
+                              <input
+                                type="text"
+                                className="form-input"
+                                value={addr.label || ''}
+                                onChange={(e) => updateDispatch(addr.id, { label: e.target.value })}
+                                placeholder={`Warehouse / Dispatch ${idx + 1}`}
+                                aria-label={`Dispatch address ${idx + 1} label`}
+                                style={{ fontWeight: 600, fontSize: '0.82rem', padding: '0.35rem 0.55rem' }}
+                              />
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.76rem', margin: 0, cursor: 'pointer' }}
+                                title="Use this address by default when generating E-Way Bills">
+                                <input
+                                  type="radio"
+                                  name="defaultDispatchId"
+                                  checked={defaultDispatchId === addr.id}
+                                  onChange={() => commitDispatch(dispatchList, addr.id)}
+                                />
+                                Default
+                              </label>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => removeDispatch(addr.id)}
+                                title="Remove this dispatch address"
+                                aria-label={`Remove ${addr.label || `dispatch address ${idx + 1}`}`}
+                                style={{ padding: '0.28rem 0.5rem', fontSize: '0.75rem', color: '#ef4444' }}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.6rem' }}>
+                            <div style={{ gridColumn: '1 / -1' }}>
+                              <label className="form-label" htmlFor={`dispatch-addr-${addr.id}`} style={{ fontSize: '0.72rem' }}>Address</label>
+                              <textarea
+                                id={`dispatch-addr-${addr.id}`}
+                                rows="2"
+                                className="form-input"
+                                value={addr.address || ''}
+                                onChange={(e) => updateDispatch(addr.id, { address: e.target.value })}
+                                title="Street address the goods leave from"
+                              />
+                            </div>
+                            <div>
+                              <label className="form-label" htmlFor={`dispatch-city-${addr.id}`} style={{ fontSize: '0.72rem' }}>City</label>
+                              <input
+                                id={`dispatch-city-${addr.id}`}
+                                type="text"
+                                className="form-input"
+                                value={addr.city || ''}
+                                onChange={(e) => updateDispatch(addr.id, { city: e.target.value })}
+                                title="City of this dispatch address"
+                              />
+                            </div>
+                            <div>
+                              <label className="form-label" htmlFor={`dispatch-pin-${addr.id}`} style={{ fontSize: '0.72rem' }}>PIN code</label>
+                              <input
+                                id={`dispatch-pin-${addr.id}`}
+                                type="text"
+                                className="form-input"
+                                inputMode="numeric"
+                                maxLength={6}
+                                value={addr.pin || ''}
+                                onChange={(e) => updateDispatch(addr.id, { pin: e.target.value })}
+                                placeholder="6 digits"
+                                title="Six-digit PIN code of this dispatch address"
+                              />
+                            </div>
+                            <div>
+                              <label className="form-label" htmlFor={`dispatch-state-${addr.id}`} style={{ fontSize: '0.72rem' }}>State</label>
+                              <select
+                                id={`dispatch-state-${addr.id}`}
+                                className="form-input"
+                                value={addr.state || ''}
+                                onChange={(e) => updateDispatch(addr.id, { state: e.target.value })}
+                                title="State of this dispatch address (the e-way bill's actual from state)"
+                              >
+                                <option value="">Select state</option>
+                                {getStatesForCountry('India').map(state => <option key={state} value={state}>{state}</option>)}
+                              </select>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
               {/* v1.10.43 — GST-specific fields: AATO band + turnover
                   numbers. Drive the GSTR-1 export's HSN digit-length
                   gate (the gt/cur_gt turnover boxes were removed in v1.10.83;

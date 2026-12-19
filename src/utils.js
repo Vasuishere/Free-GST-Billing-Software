@@ -1,3 +1,5 @@
+import { resolveDispatchAddress } from './utils/dispatchAddresses.js';
+
 export const numberToWords = (num) => {
   if (num === 0) return 'Zero Rupees Only';
 
@@ -1331,12 +1333,13 @@ export const generateEWayBillJSON = (profile, client, details, items, totals, in
   // from/to state codes stay the GSTIN parties'; actFrom/actToStateCode are
   // where the goods really move. opts.dispatchFrom 'office' skips the godown
   // for this one bill (the E-Way Bill choice beside the button).
-  const useGodown = !!profile.useWarehouse && opts.dispatchFrom !== 'office';
+  const resolvedDispatch = resolveDispatchAddress(profile, opts.dispatchFrom);
+  const useGodown = resolvedDispatch.isDispatch;
   let dispatch = profile;
   if (useGodown) {
-    dispatch = { address: profile.warehouseAddress?.trim(), city: profile.warehouseCity?.trim(), state: profile.warehouseState, pin: profile.warehousePin };
+    dispatch = resolvedDispatch;
     if (!dispatch.address || !dispatch.city || !getStateCode(dispatch.state) || !/^[1-9]\d{5}$/.test(dispatch.pin)) {
-      throw new Error('Complete the godown address, city, state and six-digit PIN in Settings → Business → Business details, or pick Dispatch from: Office, then click E-Way Bill again.');
+      throw new Error('Complete the godown / dispatch address, city, state and six-digit PIN in Settings → Business → Business details, or pick Dispatch from: Primary address, then click E-Way Bill again.');
     }
   }
   const shipTo = details?.shipToSameAsBilling === false

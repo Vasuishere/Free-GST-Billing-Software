@@ -133,7 +133,12 @@ export const calculateVendorQuoteTotals = (lineItems, quote) => {
 };
 
 export const lowestVendorRateForItem = (quotes, itemId) => {
-  let lowestRate = null;
+  const best = lowestVendorQuoteForItem(quotes, itemId);
+  return best ? best.rate : null;
+};
+
+export const lowestVendorQuoteForItem = (quotes, itemId) => {
+  let best = null;
 
   for (const quote of Array.isArray(quotes) ? quotes : []) {
     const price = (Array.isArray(quote?.items) ? quote.items : [])
@@ -141,12 +146,125 @@ export const lowestVendorRateForItem = (quotes, itemId) => {
     if (!price || price.rate === '' || price.rate == null) continue;
 
     const rate = Number(price.rate);
-    if (Number.isFinite(rate) && rate >= 0 && (lowestRate === null || rate < lowestRate)) {
-      lowestRate = rate;
+    const gstPercent = Number(price.gstPercent) || 0;
+    if (Number.isFinite(rate) && rate >= 0 && (best === null || rate < best.rate)) {
+      best = { vendorName: String(quote.vendorName || '').trim(), rate, gstPercent };
     }
   }
 
-  return lowestRate;
+  return best;
+};
+
+export const compareInquiryVendors = (inquiry) => {
+  const lineItems = (Array.isArray(inquiry?.items) ? inquiry.items : [])
+    .filter((item) => item && typeof item === 'object' && String(item.itemName || '').trim());
+  const quotes = Array.isArray(inquiry?.vendorQuotes) ? inquiry.vendorQuotes : [];
+  const itemCount = lineItems.length;
+
+  const perItemLowest = {};
+  const itemQuotes = {};
+  for (const item of lineItems) {
+    const best = lowestVendorQuoteForItem(quotes, item.id);
+    if (best) perItemLowest[item.id] = best;
+    const entries = [];
+    for (const q of quotes) {
+      const p = (Array.isArray(q?.items) ? q.items : []).find((entry) => entry.itemId === item.id);
+      if (!p || p.rate === '' || p.rate == null) continue;
+      const rate = Number(p.rate);
+      if (!Number.isFinite(rate) || rate < 0) continue;
+      entries.push({
+        vendorName: String(q.vendorName || '').trim(),
+        rate,
+        gstPercent: Number(p.gstPercent) || 0,
+        isLowest: best ? rate === best.rate : false,
+      });
+    }
+    entries.sort((a, b) => a.rate - b.rate);
+    itemQuotes[item.id] = entries;
+  }
+
+  const vendors = quotes
+    .map((quote) => {
+      const quoteByItem = new Map(
+        (Array.isArray(quote?.items) ? quote.items : [])
+          .filter((entry) => entry && entry.rate !== '' && entry.rate != null && Number.isFinite(Number(entry.rate)) && Number(entry.rate) >= 0)
+          .map((entry) => [entry.itemId, { rate: Number(entry.rate), gstPercent: Number(entry.gstPercent) || 0 }])
+      );
+      const quotedCount = lineItems.filter((item) => quoteByItem.has(item.id)).length;
+      const totals = calculateVendorQuoteTotals(lineItems, quote);
+      return {
+        vendorName: String(quote.vendorName || '').trim(),
+        quotedCount,
+        itemCount,
+        coversAll: itemCount > 0 && quotedCount === itemCount,
+        ...totals,
+        quoteByItem: Object.fromEntries(quoteByItem),
+      };
+    })
+    .filter((v) => v.vendorName && v.quotedCount > 0)
+    .sort((a, b) => {
+      if (a.coversAll !== b.coversAll) return a.coversAll ? -1 : 1;
+      if (b.quotedCount !== a.quotedCount) return b.quotedCount - a.quotedCount;
+      return a.total - b.total;
+    });
+
+  return {
+    vendors,
+    bestVendor: vendors[0] || null,
+    perItemLowest,
+    itemQuotes,
+  };
+};
+
+export const poLinesFromInquiry = (inquiry, products, preferredVendorName = null) => {
+  const productsByName = new Map(
+    (Array.isArray(products) ? products : [])
+      .filter((product) => String(product?.name || '').trim())
+      .map((product) => [String(product.name).trim().toLowerCase(), product])
+  );
+  const comparison = compareInquiryVendors(inquiry);
+  const chosenVendorName = preferredVendorName !== undefined && preferredVendorName !== null
+    ? String(preferredVendorName).trim()
+    : (comparison.bestVendor?.vendorName || '');
+  const chosenVendor = chosenVendorName
+    ? comparison.vendors.find((v) => v.vendorName.toLowerCase() === chosenVendorName.toLowerCase()) || null
+    : null;
+
+  const items = (Array.isArray(inquiry?.items) ? inquiry.items : [])
+    .filter((item) => item && typeof item === 'object' && String(item.itemName || '').trim())
+    .map((item) => {
+      const product = productsByName.get(String(item.itemName).trim().toLowerCase());
+      const vendorQuote = chosenVendor?.quoteByItem?.[item.id] || null;
+      const lowestQuote = comparison.perItemLowest[item.id] || null;
+      const quote = vendorQuote || lowestQuote;
+      const fallbackRate = Number(product?.purchasePrice);
+      const rate = quote
+        ? quote.rate
+        : (Number.isFinite(fallbackRate) && fallbackRate >= 0 ? fallbackRate : 0);
+      const taxPercent = quote
+        ? quote.gstPercent
+        : (Number(product?.taxPercent) || 0);
+      const unit = effectiveUnitOf(item) || product?.unit || 'Nos';
+
+      return {
+        name: String(item.itemName).trim(),
+        hsn: product?.hsn || '',
+        quantity: Number(item.quantity) || 1,
+        unit,
+        rate,
+        taxPercent,
+        cessPercent: Number(product?.cessPercent) || 0,
+        ...(product ? { productId: product.id } : {}),
+        _inquiryItemId: item.id,
+      };
+    });
+
+  return {
+    items,
+    comparison,
+    suggestedVendorName: comparison.bestVendor?.vendorName || '',
+    appliedVendorName: chosenVendor?.vendorName || '',
+  };
 };
 
 export const normalizeWhatsAppNumber = (value) => {

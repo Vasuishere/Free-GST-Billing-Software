@@ -38,6 +38,7 @@ export const sectionsOf = (tab) => (SETTINGS_TABS.find(([t]) => t === tab) || SE
 export const SETTINGS_ITEMS = [
   { label: 'Business type', id: 'section-biztype', k: 'shop kirana restaurant freelancer presets print style' },
   { label: 'Business details', id: 'section-company', k: 'company profile name address gstin pan phone email state country' },
+  { label: 'Dispatch addresses (Warehouse / Godown)', id: 'section-company', find: 'Dispatch addresses', k: 'dispatch warehouse godown address e-way bill' },
   { label: 'Region', id: 'section-region', k: 'india international both country vat' },
   { label: 'GSTR filing details', id: 'section-company', find: 'GSTR filing details', k: 'aato turnover hsn 5 crore 10 crore e-invoice 30 days flipkart' },
   { label: 'LUT for exports', id: 'section-company', find: 'LUT for exports', k: 'lut sez export igst arn' },

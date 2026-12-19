@@ -10,6 +10,9 @@ import {
   upsertVendorQuote,
   calculateVendorQuoteTotals,
   lowestVendorRateForItem,
+  lowestVendorQuoteForItem,
+  compareInquiryVendors,
+  poLinesFromInquiry,
   normalizeWhatsAppNumber,
   buildInquiryRequestMessage,
   validateInquiryItems,
@@ -222,5 +225,63 @@ await browserApiFetch('/api/inquiries', {
   body: JSON.stringify(inquiryWithQuote),
 });
 assert.deepEqual(await browserApiFetch('/api/inquiries'), [inquiryWithQuote]);
+
+// Purchase order import & vendor comparison from Requisition No.
+const poInquiry = {
+  id: 'inq-po-1',
+  requisitionNumber: 'IRN-20261219-0001',
+  items: [
+    { id: 'i1', itemName: 'Copper Wire', quantity: 10, unit: 'm' },
+    { id: 'i2', itemName: 'Switch Box', quantity: 5, unit: 'pcs' },
+  ],
+  vendorQuotes: [
+    {
+      vendorName: 'Alpha Traders',
+      items: [
+        { itemId: 'i1', rate: 120, gstPercent: 18 },
+        { itemId: 'i2', rate: 250, gstPercent: 18 },
+      ],
+    },
+    {
+      vendorName: 'Beta Supplies',
+      items: [
+        { itemId: 'i1', rate: 100, gstPercent: 18 },
+        { itemId: 'i2', rate: 200, gstPercent: 18 },
+      ],
+    },
+    {
+      vendorName: 'Gamma Partial',
+      items: [
+        { itemId: 'i1', rate: 90, gstPercent: 18 },
+      ],
+    },
+  ],
+};
+assert.deepEqual(lowestVendorQuoteForItem(poInquiry.vendorQuotes, 'i1'), {
+  vendorName: 'Gamma Partial',
+  rate: 90,
+  gstPercent: 18,
+});
+const cmp = compareInquiryVendors(poInquiry);
+assert.equal(cmp.bestVendor?.vendorName, 'Beta Supplies');
+assert.equal(cmp.bestVendor?.total, 2360);
+assert.equal(cmp.vendors.map((v) => v.vendorName).join(','), 'Beta Supplies,Alpha Traders,Gamma Partial');
+
+const poDefault = poLinesFromInquiry(poInquiry, [
+  { id: 'prod-wire', name: 'Copper Wire', hsn: '8544', purchasePrice: 130, taxPercent: 18 },
+]);
+assert.equal(poDefault.suggestedVendorName, 'Beta Supplies');
+assert.equal(poDefault.appliedVendorName, 'Beta Supplies');
+assert.deepEqual(
+  poDefault.items.map(({ name, hsn, quantity, unit, rate, taxPercent, productId }) => ({ name, hsn, quantity, unit, rate, taxPercent, productId })),
+  [
+    { name: 'Copper Wire', hsn: '8544', quantity: 10, unit: 'm', rate: 100, taxPercent: 18, productId: 'prod-wire' },
+    { name: 'Switch Box', hsn: '', quantity: 5, unit: 'pcs', rate: 200, taxPercent: 18, productId: undefined },
+  ]
+);
+
+const poAlpha = poLinesFromInquiry(poInquiry, [], 'Alpha Traders');
+assert.equal(poAlpha.appliedVendorName, 'Alpha Traders');
+assert.deepEqual(poAlpha.items.map((it) => it.rate), [120, 250]);
 
 console.log('inquiries-test: all assertions passed');

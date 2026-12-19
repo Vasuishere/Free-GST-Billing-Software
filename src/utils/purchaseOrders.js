@@ -99,6 +99,13 @@ const nameKey = (it) => String(it?.name || '').trim().toLowerCase();
 // from it (bill.fromPo) received. Two PO lines of the same item share what
 // was received, first line first.
 export function poRemainingItems(po, purchases) {
+  return poLineProgress(po, purchases).lines
+    .filter((l) => l.pending > 0)
+    .map((l) => lineWithQuantity(l.item, l.pending));
+}
+
+// Per-line ordered, received and pending quantities for a PO.
+export function poLineProgress(po, purchases) {
   const got = new Map();
   for (const b of purchases || []) {
     if (!po?.id || b?.fromPo !== po.id) continue;
@@ -106,15 +113,24 @@ export function poRemainingItems(po, purchases) {
     // bill of 12 pieces leave 1 box to come.
     for (const it of b.items || []) got.set(nameKey(it), (got.get(nameKey(it)) || 0) + baseQty(it));
   }
-  const out = [];
+  const lines = [];
+  let totalOrdered = 0;
+  let totalReceived = 0;
+  let totalPending = 0;
   for (const it of po?.items || []) {
     const qty = baseQty(it);
     const take = Math.min(qty, got.get(nameKey(it)) || 0);
     got.set(nameKey(it), (got.get(nameKey(it)) || 0) - take);
-    const left = roundQty((qty - take) / lineFactor(it));
-    if (left > 0) out.push(lineWithQuantity(it, left));
+    const factor = lineFactor(it);
+    const ordered = roundQty(qty / factor);
+    const received = roundQty(take / factor);
+    const pending = roundQty((qty - take) / factor);
+    totalOrdered = roundQty(totalOrdered + ordered);
+    totalReceived = roundQty(totalReceived + received);
+    totalPending = roundQty(totalPending + pending);
+    lines.push({ item: it, ordered, received, pending });
   }
-  return out;
+  return { lines, totalOrdered, totalReceived, totalPending };
 }
 
 // Open until a bill is saved from it; Received once the bills cover every

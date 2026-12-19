@@ -23,6 +23,7 @@ import { useCostCentres } from './useCostCentres';
 import { CostCentreSelect } from './CostCentrePicker';
 import { centreFields } from '../utils/costCentres';
 import { isExportOrSez, lutCoversDate, normaliseLutArn, fyOf } from '../utils/lut';
+import { getDispatchAddresses, resolveDispatchSelection } from '../utils/dispatchAddresses';
 import { PURPOSE_CODE_OPTIONS } from '../utils/purposeCodes';
 import { baseCurrencyOf, currencyForClient, isForeignClient, currencyCountryMismatch } from '../utils/fx';
 import { costOfGoodsSold } from '../utils/products';
@@ -919,7 +920,7 @@ function fitSpacersToOnePage(container, pageWmm, pageHmm, ps) {
 
 const NO_ITEM_TEXT = Object.fromEntries(ITEM_TEXT_KEYS.map((k) => [k, '']));
 
-export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, editingBill, startInvoiceType = '', initialQuotationReference = '' }) {
+export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, profile: profileProp, editingBill, startInvoiceType = '', initialQuotationReference = '' }) {
   const draft = loadDraft();
   const [allProfiles, setAllProfiles] = useState([]);
   const [activeProfile, setActiveProfile] = useState(profileProp);
@@ -935,6 +936,7 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
   const salesOrdersOn = isModuleEnabled('salesOrders', getEnabledModules());
   const typeAllowed = (t) => t !== 'sales-order' || salesOrdersOn;
   const [invoiceType, setInvoiceType] = useState(() => draft?.invoiceType || startInvoiceType || (blankNew ? startTypeFor(localStart, lastTypeAtOpen, typeAllowed) : 'tax-invoice'));
+  useEffect(() => { onDocumentTypeChange?.(invoiceType); }, [invoiceType, onDocumentTypeChange]);
   const [quotationReference, setQuotationReference] = useState(initialQuotationReference);
   const [quotationLookupBusy, setQuotationLookupBusy] = useState(false);
   const [quotationPurchaseRates, setQuotationPurchaseRates] = useState({});
@@ -1021,6 +1023,8 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
   // mode: hide the preview so the editor gets the full width during
   // heavy data entry.
   const [previewCollapsed, setPreviewCollapsed] = useState(() => {
+    if (startInvoiceType === 'quotation' || draft?.invoiceType === 'quotation'
+      || editingBill?.invoiceType === 'quotation' || editingBill?.data?.invoiceType === 'quotation') return false;
     try { return localStorage.getItem('fgsb_previewCollapsed') === '1'; } catch { return false; }
   });
   useEffect(() => {
@@ -1969,6 +1973,7 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
   const handleTypeChange = async (type, { auto = false } = {}) => {
     if (isIssuedInvoice || absorbLocked(type)) return;
     setInvoiceType(type);
+    if (type === 'quotation') setPreviewCollapsed(false);
     // v1.10.86 - the next new invoice starts as the type picked here
     // (unless Settings names a type).
     if (!auto) { rememberInvoiceType(type); typePicked.current = true; }
@@ -4896,7 +4901,7 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
   })() : null;
 
   return (
-    <div className="generator-container">
+    <div className={`generator-container${invoiceType === 'quotation' ? ' quotation-editor' : ''}`}>
       {readOnlyDoc && (
         <div className="notice notice-info" role="status" style={{ marginBottom: '0.75rem' }}>
           {editingBill.convertedTo
@@ -4925,6 +4930,12 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
       <div className="generator-toolbar" ref={toolbarRef}>
         <div className="flex gap-2 items-center">
           <button title="Go back to the invoices list" className="btn btn-secondary" onClick={handleBack}><ArrowLeft size={18} /> Back</button>
+          {invoiceType === 'quotation' && (
+            <span className="quotation-editor-title">
+              {readOnlyDoc ? 'Quotation' : editingBill && !editingBill._isDuplicate ? 'Edit Quotation' : 'Create Quotation'}
+              {details.invoiceNumber && <strong>{details.invoiceNumber}</strong>}
+            </span>
+          )}
           <HelpButton title="Invoice Generator — how to use" doc="invoices" />
           {/* v1.10.37 — Auto-save status pill. Reported: prior plain
               grey text next to Back button looked unstyled. Now it's a
@@ -5046,16 +5057,25 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
           </button>
           {ewayOn && (invoiceType === 'tax-invoice' || invoiceType === 'delivery-challan') && (
             <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-              {/* #241 - with a godown in Settings, this bill's goods can still leave from the office. Kept with the invoice. */}
-              {profile?.useWarehouse && (
-                <select className="form-input" aria-label="Dispatch from" style={{ width: 'auto', fontSize: '0.82rem' }}
-                  value={details.dispatchFrom === 'office' ? 'office' : 'godown'}
-                  onChange={(e) => setDetails({ ...details, dispatchFrom: e.target.value })}
-                  title="Where the goods on this bill leave from. The e-way bill file uses that address as Dispatch From.">
-                  <option value="godown">Dispatch from: Godown{profile.warehouseCity ? ` (${profile.warehouseCity})` : ''}</option>
-                  <option value="office">Dispatch from: Office</option>
-                </select>
-              )}
+              {/* #241 - with dispatch addresses in Settings, pick where this bill's goods leave from. Kept with the invoice. */}
+              {(() => {
+                const dispatchList = getDispatchAddresses(profile);
+                if (dispatchList.length === 0) return null;
+                const selectedDispatch = resolveDispatchSelection(profile, details.dispatchFrom);
+                return (
+                  <select className="form-input" aria-label="Dispatch from" style={{ width: 'auto', fontSize: '0.82rem' }}
+                    value={selectedDispatch}
+                    onChange={(e) => setDetails({ ...details, dispatchFrom: e.target.value })}
+                    title="Where the goods on this bill leave from. The e-way bill file uses that address as Dispatch From.">
+                    <option value="office">Dispatch from: Primary (GST){profile?.city ? ` (${profile.city})` : ''}</option>
+                    {dispatchList.map((addr, idx) => (
+                      <option key={addr.id} value={addr.id}>
+                        Dispatch from: {(addr.label || '').trim() || `Warehouse ${idx + 1}`}{addr.city ? ` (${addr.city})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                );
+              })()}
               <button className="btn btn-secondary" onClick={exportEWayBill} disabled={saving} title="Download E-Way Bill JSON for NIC portal upload">
                 <Truck size={18} /> E-Way Bill
               </button>
@@ -5106,7 +5126,7 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
           {cards.order.map((cardId) => {
           // Invoice Type
           if (cardId === 'type') return (
-          <InvoiceCard key="type" id="type" cards={cards} title="Document type" onSettings={() => openSettings('look')} summary={cardSummary.type}
+          <InvoiceCard key="type" id="type" cards={cards} title={invoiceType === 'quotation' ? 'Quotation type' : 'Document type'} onSettings={() => openSettings('look')} summary={cardSummary.type}
             help={<HelpButton title="Invoice Type" doc="invoices#invoice-types" size={16} />}>
             {/* v1.10.86 (#147) - the type is one drop-down (seven chips took
                 half a phone screen) beside Goods / Services; a new invoice
@@ -5175,7 +5195,7 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
 
           // Client Details
           if (cardId === 'client') return (
-          <InvoiceCard key="client" id="client" cards={cards} title="Billed To" onSettings={() => openSettings('client')} summary={cardSummary.client}
+          <InvoiceCard key="client" id="client" cards={cards} title={invoiceType === 'quotation' ? 'Select Customer' : 'Billed To'} onSettings={() => openSettings('client')} summary={cardSummary.client}
             help={<HelpButton title="Billed To" doc="invoices#billed-to" size={16} />}>
 
             {/* v1.10.24 — Client credit banner. Shows when the picked
@@ -5525,7 +5545,7 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
 
           // Line Items - v1.10.86 (#147): right under Billed To, before the invoice details
           if (cardId === 'items') return (
-          <InvoiceCard key="items" id="items" cards={cards} title="Line Items" onSettings={() => openSettings('items')} summary={cardSummary.items}
+          <InvoiceCard key="items" id="items" cards={cards} title={invoiceType === 'quotation' ? 'Products & Services' : 'Line Items'} onSettings={() => openSettings('items')} summary={cardSummary.items}
             help={<HelpButton title="Line Items" doc="invoices#items" size={16} />}>
             {invoiceType === 'quotation' && blankNew && !readOnlyDoc && (
               <form
@@ -5730,11 +5750,11 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
 
           // Invoice Details
           if (cardId === 'details') return (
-          <InvoiceCard key="details" id="details" cards={cards} title="Invoice Details" onSettings={() => openSettings('details')} summary={cardSummary.details}
+          <InvoiceCard key="details" id="details" cards={cards} title={invoiceType === 'quotation' ? 'Quotation Details' : 'Invoice Details'} onSettings={() => openSettings('details')} summary={cardSummary.details}
             help={<HelpButton title="Invoice Details" doc="invoices#details" size={16} />}>
             <div className="grid grid-cols-2 gap-4">
               <div className="form-group">
-                <label className="form-label">Invoice Number</label>
+                <label className="form-label">{invoiceType === 'quotation' ? 'Quotation Number' : 'Invoice Number'}</label>
                 {/* v1.10.86 - GST (Rule 46): with a GSTIN, a tax invoice or credit
                     note number is at most 16 letters, digits, - and /. The box
                     takes no more, so GSTR-1 never refuses it. */}
@@ -5754,7 +5774,7 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
                 })()}
               </div>
               <div className="form-group">
-                <label className="form-label">Invoice Date</label>
+                <label className="form-label">{invoiceType === 'quotation' ? 'Quotation Date' : 'Invoice Date'}</label>
                 <input type="date" className="form-input" value={details.invoiceDate}
                   onChange={(e) => setDetails({ ...details, invoiceDate: e.target.value })} />
               </div>
@@ -5993,7 +6013,7 @@ export default function InvoiceGenerator({ onBack, onNew, profile: profileProp, 
           // ("Standard (5 lines)"). Nothing in them moved or changed.
           // v1.10.86 - the card around them has a title and closes too.
           if (cardId === 'terms') return (
-          <InvoiceCard key="terms" id="terms" cards={cards} title="Terms & notes" onSettings={() => openSettings('terms')} summary={cardSummary.terms}
+          <InvoiceCard key="terms" id="terms" cards={cards} title={invoiceType === 'quotation' ? 'Notes, terms & more…' : 'Terms & notes'} onSettings={() => openSettings('terms')} summary={cardSummary.terms}
             help={<HelpButton title="Terms & Conditions" doc="invoices#terms-notes" size={16} />}>
             <FoldSection title="Terms & Conditions" testId="fold-terms"
               help={<HelpButton title="Terms & Conditions" doc="invoices#terms-notes" size={16} />}
