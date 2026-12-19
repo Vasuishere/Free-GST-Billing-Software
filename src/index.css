@@ -211,6 +211,7 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 /* ========= Layout ========= */
@@ -218,6 +219,7 @@ body {
   display: flex;
   height: 100vh;
   height: calc(100vh / var(--ui-zoom, 1)); /* v1.10.86 - Text size zooms vh too */
+  height: calc(100dvh / var(--ui-zoom, 1));
   overflow: hidden;
   position: relative;
 }
@@ -362,6 +364,7 @@ body {
      Now: sidebar scrolls internally, brand stays at top. */
   height: 100vh;
   height: calc(100vh / var(--ui-zoom, 1));
+  height: calc(100dvh / var(--ui-zoom, 1));
   overflow-y: auto;
   overflow-x: hidden;
 }
@@ -5109,3 +5112,195 @@ button.ov-hbar { cursor: pointer; }
 .support-star-row svg { color: #d97706; fill: currentColor; }
 [data-theme="dark"] .support-star-row svg { color: #fbbf24; }
 .support-star-row + a { border-top-color: transparent !important; } /* the tinted box already separates it */
+
+/* ========= Mobile-Friendly Responsive Layer ========= */
+/* Safe-area insets, dynamic viewport heights, >= 44px touch targets,
+   anti-overlap toolbars/modals, and fluid single-column grids on phones. */
+@media (max-width: 768px) {
+  .mobile-topbar {
+    height: calc(56px + env(safe-area-inset-top, 0px));
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+  }
+  .mobile-topbar-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+  }
+  .sidebar {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    height: 100dvh;
+  }
+  .sidebar .nav-item,
+  .sidebar .nav-group-btn {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+  .app-layout > .main-content {
+    padding-top: calc(56px + env(safe-area-inset-top, 0px) + 0.85rem);
+    padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+    padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+  .app-layout .settings-savebar {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    flex-wrap: wrap;
+    padding-top: 0.65rem !important;
+    padding-bottom: calc(0.65rem + env(safe-area-inset-bottom, 0px)) !important;
+    padding-left: max(0.75rem, env(safe-area-inset-left, 0px)) !important;
+    padding-right: max(0.75rem, env(safe-area-inset-right, 0px)) !important;
+    z-index: 850;
+  }
+  .app-layout .settings-savebar .btn {
+    min-height: 44px;
+    flex: 1 1 140px;
+    justify-content: center;
+  }
+  .app-layout .settings-bar {
+    top: calc(-0.85rem);
+  }
+  .glass-panel,
+  .dashboard-container,
+  .purchase-section {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .table-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .table-header {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .table-header > .btn {
+    margin-right: 0;
+  }
+  .generator-toolbar {
+    position: static;
+    gap: 0.5rem;
+    padding: 0.5rem 0;
+    margin-bottom: 1rem;
+  }
+  .generator-actions {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 0.45rem;
+  }
+  .generator-actions .btn {
+    min-height: 44px;
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .btn,
+  .page-bar-actions > .btn,
+  .page-bar-head [role="group"] .btn {
+    min-height: 44px;
+  }
+  .icon-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  /* Prevent iOS Safari zoom when focusing inputs */
+  input.form-input,
+  select.form-input,
+  textarea.form-input,
+  .search-input,
+  .filter-select {
+    font-size: 16px;
+  }
+  /* Modals: safe-area aware, never clipped behind address bar or home indicator */
+  .modal-overlay {
+    padding: max(0.75rem, env(safe-area-inset-top, 0px)) max(0.75rem, env(safe-area-inset-right, 0px)) max(0.75rem, env(safe-area-inset-bottom, 0px)) max(0.75rem, env(safe-area-inset-left, 0px));
+    align-items: flex-end;
+  }
+  .modal-content {
+    width: 100%;
+    max-width: 100% !important;
+    max-height: calc(92dvh / var(--ui-zoom, 1));
+    padding: 1.25rem;
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+    border-radius: 16px 16px 0 0;
+  }
+  .modal-content:has(> .grid > .form-group) > .justify-end:last-child {
+    margin: 1rem -1.25rem calc(-1.25rem - env(safe-area-inset-bottom, 0px));
+    padding: 0.75rem 1.25rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .modal-content:has(> .grid > .form-group) > .justify-end:last-child .btn {
+    flex: 1 1 120px;
+    justify-content: center;
+  }
+  /* Responsive embedded media & text overflow protection */
+  .main-content img,
+  .main-content video,
+  .main-content iframe {
+    max-width: 100%;
+    height: auto;
+  }
+  .main-content h1,
+  .main-content h2,
+  .main-content h3,
+  .main-content p,
+  .main-content label {
+    overflow-wrap: break-word;
+  }
+}
+
+@media (max-width: 640px) {
+  .grid-cols-2,
+  .grid-cols-3,
+  .grid-cols-4,
+  .purchase-head-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .form-group.full-width,
+  .grid > [style*="grid-column: span 2"],
+  .grid > [style*="gridColumn"] {
+    grid-column: 1 / -1 !important;
+  }
+  .app-topbar .page-bar-actions {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+  .app-topbar .page-bar-actions > .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .table-actions {
+    flex-wrap: nowrap;
+    gap: 0.25rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .app-layout > .main-content {
+    padding-left: max(0.6rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.6rem, env(safe-area-inset-right, 0px));
+  }
+  .glass-panel.p-6,
+  .purchase-section {
+    padding: 0.9rem !important;
+  }
+  .settings-tabs {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+  }
+}
