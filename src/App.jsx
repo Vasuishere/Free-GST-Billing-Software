@@ -2,8 +2,8 @@ import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } fro
 import { PanelLeftOpen, PanelLeftClose, Home, FileText, Settings, Plus, Users, Package, BarChart3, Wallet, RefreshCw, Receipt, BookOpen, Moon, Sun, Download, X, ShoppingCart, ChevronDown, Building2, Pencil, HelpCircle, Search, Command, Bell, Calculator, Menu, Heart, Banknote, Truck, ClipboardList, History } from 'lucide-react';
 import { getAllProfilesWithHidden, getProfile, switchBusiness, getEnabledModules, getMenuOrder, getMenuHidden, getMenuDots, onMenuChanged, getAllBills, getAllProducts, getAllRecurring, getStockAlertSettings, runUpdateNow, getLockStatus, visibleProfiles, hasHiddenProfiles, openHiddenCompanies, isOpenedHidden, DATA_SAVED_EVENT } from './store';
 import { isModuleEnabled, localToday, DOCS_URL, trackedStock } from './utils';
-import { isLocalhostOrigin, enableBrowserMode, browserApiFetch } from './utils/browserApi';
-import { supabase, isSupabaseConfigured, enableSupabaseMode } from './utils/supabaseClient';
+import { isLocalhostOrigin, isBrowserMode, enableBrowserMode, browserApiFetch } from './utils/browserApi';
+import { supabase, isSupabaseConfigured, isSupabaseMode, enableSupabaseMode } from './utils/supabaseClient';
 import { supabaseApiFetch, hasLocalBrowserData, migrateLocalStorageToSupabase } from './utils/supabaseApi';
 import { orderedMenu } from './utils/businessTypes';
 import SidebarMenu, { NavDot } from './components/SidebarMenu';
@@ -300,7 +300,7 @@ function App() {
     const check = async () => {
       // The server also skips it when Offline mode is on, but it reads the
       // copy in the data folder, which can lag behind this browser's.
-      if (isOfflineMode()) return;
+      if (isOfflineMode() || isSupabaseMode() || isBrowserMode()) return;
       try {
         const res = await fetch('/api/check-update');
         const data = await res.json();
@@ -461,11 +461,14 @@ function App() {
         // would otherwise stay sticky forever.
         let autoFire = null;
         try {
-          const r = await fetch('/api/meta/lastRecurringAutoFire');
-          if (r.ok) {
-            const j = await r.json();
-            if (j.value && j.value.date === today && j.value.count > 0) autoFire = j.value;
+          let j = null;
+          if (isSupabaseMode()) {
+            j = await supabaseApiFetch('/api/meta/lastRecurringAutoFire');
+          } else if (!isBrowserMode()) {
+            const r = await fetch('/api/meta/lastRecurringAutoFire');
+            if (r.ok) j = await r.json();
           }
+          if (j?.value && j.value.date === today && j.value.count > 0) autoFire = j.value;
         } catch { /* fine */ }
         // v1.10.88 - no backup copy off this computer for 7 days.
         // (v1.10.88 - unless switched off in Settings -> Features -> Reminders.)

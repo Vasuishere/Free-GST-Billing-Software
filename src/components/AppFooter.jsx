@@ -3,12 +3,16 @@
 // name and version, who makes it, and the Support page. Only the user sees
 // it; it is never printed on an invoice. The version comes from the local
 // server, so it works offline.
+/* global __APP_VERSION__ */
 import { useEffect, useState } from 'react';
 import { Heart } from 'lucide-react';
+import { isSupabaseMode } from '../utils/supabaseClient';
+import { isBrowserMode } from '../utils/browserApi';
 
 export default function AppFooter({ onOpenSupport }) {
-  const [version, setVersion] = useState('');
+  const [version, setVersion] = useState(() => (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : ''));
   useEffect(() => {
+    if (isSupabaseMode() || isBrowserMode()) return undefined;
     let live = true;
     fetch('/api/version').then((r) => r.json()).then((d) => { if (live && d?.current) setVersion(d.current); }).catch(() => {});
     return () => { live = false; };
