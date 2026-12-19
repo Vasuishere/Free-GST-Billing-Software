@@ -17,6 +17,11 @@ release-build
 .installer-cache
 *.local
 
+# Environment variables (keep real credentials local; allow the example template)
+.env
+.env.*
+!.env.example
+
 # Invoice data (personal/financial - keep local only)
 data/
 Saved Invoices/

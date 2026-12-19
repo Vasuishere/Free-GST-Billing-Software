@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } fro
 import { PanelLeftOpen, PanelLeftClose, Home, FileText, Settings, Plus, Users, Package, BarChart3, Wallet, RefreshCw, Receipt, BookOpen, Moon, Sun, Download, X, ShoppingCart, ChevronDown, Building2, Pencil, HelpCircle, Search, Command, Bell, Calculator, Menu, Heart, Banknote, Truck, ClipboardList, History } from 'lucide-react';
 import { getAllProfilesWithHidden, getProfile, switchBusiness, getEnabledModules, getMenuOrder, getMenuHidden, getMenuDots, onMenuChanged, getAllBills, getAllProducts, getAllRecurring, getStockAlertSettings, runUpdateNow, getLockStatus, visibleProfiles, hasHiddenProfiles, openHiddenCompanies, isOpenedHidden, DATA_SAVED_EVENT } from './store';
 import { isModuleEnabled, localToday, DOCS_URL, trackedStock } from './utils';
-import { isLocalhostOrigin } from './utils/browserApi';
+import { isLocalhostOrigin, enableBrowserMode, browserApiFetch } from './utils/browserApi';
 import { supabase, isSupabaseConfigured, enableSupabaseMode } from './utils/supabaseClient';
 import { supabaseApiFetch, hasLocalBrowserData, migrateLocalStorageToSupabase } from './utils/supabaseApi';
 import { orderedMenu } from './utils/businessTypes';
@@ -286,7 +286,9 @@ function App() {
   // after that dismissal will re-show the banner.
   // v1.10.87 - the screen open now, for the update check (it runs in a timer).
   const currentViewRef = useRef(currentView);
-  currentViewRef.current = currentView;
+  useEffect(() => {
+    currentViewRef.current = currentView;
+  }, [currentView]);
   const [updateInfo, setUpdateInfo] = useState(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [notifyAsked, setNotifyAsked] = useState(false);
@@ -340,7 +342,12 @@ function App() {
     try { fresh = !localStorage.getItem(WHATS_NEW_SEEN_KEY) && getPrintSettings().onboardingComplete !== true; } catch { /* storage blocked */ }
     return readNewSeen(fresh);
   });
-  useEffect(() => { setNewSeen(s => markNewSeen(s, currentView)); }, [currentView]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setNewSeen(s => markNewSeen(s, currentView));
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [currentView]);
 
   // v1.10.62 — reported (#53, @sangwanmail-eng): "Notifications should clear
   // after check."
@@ -414,8 +421,10 @@ function App() {
   // v1.10.86 - the bell and the menu's red dots both come from findAttention
   // (utils/attention.js). Looked at on start, on every screen change, a moment
   // after a bill / product / template / purchase is saved, and every 10 min.
-  const profileRef = useRef(null);
-  profileRef.current = profile;
+  const profileRef = useRef(profile);
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
   const profileKey = `${profile?.gstin || ''}|${profile?.businessName || ''}`;
   useEffect(() => {
     let cancelled = false;
@@ -584,8 +593,24 @@ function App() {
             clearInterval(retryTimer.current);
             retryTimer.current = null;
           }
-          setServerDown(true);
-          setServerStatus('offline');
+          enableBrowserMode();
+          setServerDown(false);
+          setServerStatus('online');
+          if (!profileLoaded.current) {
+            profileLoaded.current = true;
+            try {
+              const p = await browserApiFetch('/api/profile');
+              if (cancelled) return;
+              await takeSettingsOf(p);
+              setProfile(p);
+              if (!p.businessName && !localStorage.getItem('freegstbill_onboarded')) {
+                setShowWelcome(true);
+              }
+              setFirstOpen(false);
+            } catch {
+              profileLoaded.current = false;
+            }
+          }
           return;
         }
         misses += 1;
@@ -891,7 +916,8 @@ function App() {
     };
     const moduleForView = map[currentView];
     if (moduleForView && !isModuleEnabled(moduleForView, enabledModules)) {
-      navigateToView('dashboard');
+      const timeoutId = setTimeout(() => navigateToView('dashboard'), 0);
+      return () => clearTimeout(timeoutId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentView, JSON.stringify(enabledModules)]);
