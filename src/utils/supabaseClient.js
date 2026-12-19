@@ -8,7 +8,7 @@ const SUPABASE_ANON_KEY =
   import.meta.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
   '';
 
-let supabaseMode = false;
+let supabaseMode = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
 export const isSupabaseConfigured = () => Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 export const isSupabaseMode = () => supabaseMode;

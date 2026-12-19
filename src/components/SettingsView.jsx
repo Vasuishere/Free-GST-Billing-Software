@@ -32,6 +32,7 @@ import CostCentreSettings from './CostCentreSettings';
 import { BusinessTypePanel, FeaturesPanel, useFeatureDraft } from './FeatureSettings';
 import { BUSINESS_SETTINGS_EVENT, takeSettingsOf } from '../utils/businessSwitch';
 import { liveBusiness } from '../utils/bizKeys';
+import { isSupabaseMode } from '../utils/supabaseClient';
 import { getDispatchAddresses, getDefaultDispatchId, createEmptyDispatchAddress } from '../utils/dispatchAddresses';
 import { rekeyCentres } from '../utils/costCentres';
 import InvoiceNumberSettings from './InvoiceNumberSettings';
@@ -1138,7 +1139,7 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
       <div id="section-backups" className="glass-panel p-6 mb-6" style={{ order: 8 }}>
         <h3 className="section-title" style={{ marginTop: 0, marginBottom: '0.25rem' }}>Backups <HelpButton title="Backups" doc="backup#automatic-backups" size={16} style={{ marginLeft: 6 }} /></h3>
         <p className="save-note">Nothing to save: each button works when you click it. The backup folder has its own Save folder button.</p>
-        <DailyBackups onOpenTrash={onOpenTrash} />
+        {!isSupabaseMode() && <DailyBackups onOpenTrash={onOpenTrash} />}
         {/* v1.10.86 - the Control Panel's Backup / Restore / folders. */}
         <BackupFiles status={appStatus} />
         <div id="section-data" className="settings-row">

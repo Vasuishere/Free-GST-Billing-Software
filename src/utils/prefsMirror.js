@@ -1,4 +1,6 @@
 import { BIZ_PREFS, BIZ_MARK, copyKey, hasCopy, liveBusiness } from './bizKeys.js';
+import { isSupabaseMode } from './supabaseClient.js';
+import { supabaseApiFetch } from './supabaseApi.js';
 
 // v1.10.77 (#84) - settings that lived ONLY in this browser's storage are now
 // also kept in the app's data folder, and put back if the browser loses them.
@@ -46,12 +48,27 @@ export const isMirrored = (key) => MIRRORED.test(String(key));
 // Returns true only when the data-folder copy was read.
 export async function restorePrefs() {
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 2500); // never hold up start-up
-    const res = await fetch(ENDPOINT, { signal: ctrl.signal });
-    clearTimeout(timer);
-    if (!res.ok) return false;
-    const { value } = await res.json();
+    let value;
+    if (isSupabaseMode()) {
+      let timer;
+      try {
+        value = await Promise.race([
+          supabaseApiFetch(ENDPOINT),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Supabase prefs timeout')), 2500);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    } else {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 2500); // never hold up start-up
+      const res = await fetch(ENDPOINT, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) return false;
+      value = (await res.json())?.value;
+    }
     // v1.10.89 (#279) - the copy can hold another business's settings (a phone
     // was the last to save): then this browser keeps its own, whole.
     const theirs = value?.[BIZ_MARK];
@@ -80,11 +97,16 @@ let timer = null;
 let mirroring = false;
 export const isMirroring = () => mirroring;
 export const readPrefs = async () => {
+  if (isSupabaseMode()) return (await supabaseApiFetch(ENDPOINT)) || {};
   const res = await fetch(ENDPOINT, { cache: 'no-store' });
   if (!res.ok) throw new Error(`settings copy: ${res.status}`);
   return (await res.json()).value || {};
 };
 export const writePrefs = async (set, remove = []) => {
+  if (isSupabaseMode()) {
+    await supabaseApiFetch(ENDPOINT, { method: 'POST', body: JSON.stringify({ set, remove }) });
+    return;
+  }
   const res = await fetch(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ set, remove }) });
   if (!res.ok) throw new Error(`settings copy: ${res.status}`);
 };

@@ -40,6 +40,7 @@ export default function AppLockSettings() {
     } catch (err) {
       if (err.status === 401) toast('Current PIN is wrong', 'error');
       else if (err.status === 429) toast(`Too many wrong tries. Wait ${err.body?.wait || 30} seconds.`, 'error');
+      else if (err.status === 501) toast(err.message || 'App PIN lock is not available in cloud mode.', 'warning');
       else toast('Could not save the PIN', 'error');
     } finally {
       setBusy(false);
@@ -60,12 +61,14 @@ export default function AppLockSettings() {
       <h3 className="section-title" style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}><Lock size={18} /> App lock (PIN) <HelpButton title="App lock (PIN)" doc="settings#lock" size={16} /></h3>
       <p className="save-note">Saved with its own Save PIN button.</p>
       <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: 0 }}>
-        {status.enabled
-          ? `On: ${status.length === 8 ? "an" : "a"} ${status.length} digit PIN is asked when the app opens.`
-          : 'Off. Turn it on to ask for a 6 or 8 digit PIN when the app opens, for a PC other people also use.'}
-        {' '}It locks the screen only; it does not encrypt your files. Forgot it? Put a file named RESET-PIN in the Free-GST-Billing folder and reload.
+        {status.unsupported
+          ? 'Not available in cloud (Supabase) mode.'
+          : status.enabled
+            ? `On: ${status.length === 8 ? "an" : "a"} ${status.length} digit PIN is asked when the app opens.`
+            : 'Off. Turn it on to ask for a 6 or 8 digit PIN when the app opens, for a PC other people also use.'}
+        {!status.unsupported && ' It locks the screen only; it does not encrypt your files. Forgot it? Put a file named RESET-PIN in the Free-GST-Billing folder and reload.'}
       </p>
-      {!mode && (
+      {!mode && !status.unsupported && (
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <button title={status.enabled ? 'Pick a new PIN' : 'Ask for a PIN every time the app opens'} type="button" className="btn btn-secondary" onClick={() => setMode('set')}>{status.enabled ? 'Change PIN' : 'Turn on PIN lock'}</button>
           {status.enabled && <button title="Stop asking for a PIN when the app opens" type="button" className="btn btn-secondary" onClick={() => setMode('off')}>Turn off</button>}

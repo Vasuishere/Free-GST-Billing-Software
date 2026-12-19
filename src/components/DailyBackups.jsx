@@ -26,7 +26,7 @@ export default function DailyBackups({ onOpenTrash }) {
         getBackupsList().catch(() => []),
         getBackupFolder().catch(() => null),
       ]);
-      setBackups(b);
+      setBackups(Array.isArray(b) ? b : []);
       if (f) { setBackupFolderState(f); setFolderInput(f.path || ''); }
     } catch { /* ignore */ }
     setLoading(false);

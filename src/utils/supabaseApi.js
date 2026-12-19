@@ -226,7 +226,17 @@ export async function supabaseApiFetch(url, options = {}) {
 
     if (parts[0] === 'local-prefs') {
       if (method === 'POST') {
-        const next = { ...(row?.local_prefs || {}), ...(body || {}) };
+        const next = { ...(row?.local_prefs || {}) };
+        if (body && (typeof body.set === 'object' || Array.isArray(body.remove))) {
+          if (body.set && typeof body.set === 'object' && !Array.isArray(body.set)) {
+            Object.assign(next, body.set);
+          }
+          if (Array.isArray(body.remove)) {
+            for (const key of body.remove) delete next[key];
+          }
+        } else {
+          Object.assign(next, body || {});
+        }
         const { error: upErr } = await supabase
           .from('app_settings')
           .upsert({ company_id: companyId, local_prefs: next }, { onConflict: 'company_id' });
@@ -437,6 +447,24 @@ export async function supabaseApiFetch(url, options = {}) {
       if (error) throw new Error(error.message);
       return { success: true };
     }
+  }
+
+  if (parts[0] === 'backups' || parts[0] === 'trash') {
+    return method === 'GET' ? [] : { success: true };
+  }
+  if (parts[0] === 'backup-folder') {
+    return { path: '', error: '' };
+  }
+  if (parts[0] === 'phone-access') {
+    return { enabled: false, hasPin: false, devices: [] };
+  }
+  if (parts[0] === 'lock') {
+    if (method === 'GET') {
+      return { enabled: false, locked: false, hasPin: false, length: 0, unsupported: true };
+    }
+    const err = new Error('App PIN lock is not supported in cloud (Supabase) mode.');
+    err.status = 501;
+    throw err;
   }
 
   return {};
