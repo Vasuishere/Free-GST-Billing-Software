@@ -8,6 +8,7 @@ import { receiptForPayment, withNextReceiptNo } from '../utils/bankMatch';
 import { PAID_MODES, lastPaidMode, rememberPaidMode } from './askPaidMode';
 import { getPrintSettings, savePrintSettings } from '../utils/printSettings';
 import { BUSINESS_SETTINGS_EVENT } from '../utils/businessSwitch';
+import { registerBeforeLogout } from '../utils/authGuards';
 import { liveBusiness } from '../utils/bizKeys';
 import { ITEM_TEXT_KEYS } from '../utils/itemText';
 import { fitItemTable, pdfScalePlan, singleTableLines } from '../utils/invoiceFit';
@@ -1629,12 +1630,21 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
   // "Cancel = discard" hit Cancel expecting to leave) to a proper 3-option
   // modal. Modal state below; handleBack just opens it.
   const [leaveModal, setLeaveModal] = useState(false);
+  const [leaveMode, setLeaveMode] = useState('back');
+  const logoutResolveRef = useRef(null);
+  const resolveLogoutGuard = (allowed) => {
+    const res = logoutResolveRef.current;
+    logoutResolveRef.current = null;
+    res?.(allowed);
+  };
+  const beforeLogoutCheckRef = useRef(null);
   const handleBack = () => {
     // v1.10.22 — use isDirty (real change tracking) instead of
     // autoSaveStatus. autoSaveStatus starts at 'idle' on mount and only
     // flips to 'saved' after an auto-save fires, so the old check reported
     // dirty-not-saved for every freshly-loaded bill.
     if (isMeaningfulInvoice() && isDirty.current) {
+      setLeaveMode('back');
       setLeaveModal(true);
       return;
     }
@@ -1651,18 +1661,46 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
         toast('Invoice saved', 'success');
         clearDraft();
         setLeaveModal(false);
-        onBack();
+        if (leaveMode === 'logout') resolveLogoutGuard(true);
+        else onBack();
       } catch {
+        setAutoSaveStatus('idle');
         toast('Save failed — staying on the page so you can retry', 'error');
       }
     },
     discardAndExit: () => {
       clearDraft();
       setLeaveModal(false);
-      onBack();
+      if (leaveMode === 'logout') resolveLogoutGuard(true);
+      else onBack();
     },
-    cancel: () => setLeaveModal(false),
+    cancel: () => {
+      setLeaveModal(false);
+      if (leaveMode === 'logout') resolveLogoutGuard(false);
+    },
   };
+
+  beforeLogoutCheckRef.current = async () => {
+    if (isMeaningfulInvoice() && isDirty.current) {
+      return new Promise((resolve) => {
+        logoutResolveRef.current?.(false);
+        logoutResolveRef.current = resolve;
+        setLeaveMode('logout');
+        setLeaveModal(true);
+      });
+    }
+    await saveQueue.current.catch(() => {});
+    return true;
+  };
+
+  useEffect(() => {
+    const unregister = registerBeforeLogout(() => beforeLogoutCheckRef.current?.() ?? true);
+    return () => {
+      unregister();
+      logoutResolveRef.current?.(false);
+      logoutResolveRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     const handler = (e) => {
@@ -5007,7 +5045,10 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
   })() : null;
 
   return (
-    <div className={`generator-container${invoiceType === 'quotation' ? ' quotation-editor' : ''}`}>
+    <div
+      className={`generator-container${invoiceType === 'quotation' ? ' quotation-editor' : ''}`}
+      onInputCapture={() => { if (!readOnlyDoc) isDirty.current = true; }}
+    >
       {readOnlyDoc && (
         <div className="notice notice-info" role="status" style={{ marginBottom: '0.75rem' }}>
           {editingBill.convertedTo
@@ -6886,17 +6927,19 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
           <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '460px' }}>
             <h3 style={{ marginTop: 0 }}>Unsaved changes <HelpButton title="Leaving with unsaved changes" doc="invoices#leaving" size={16} /></h3>
             <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
-              This invoice has changes that haven't been saved yet. What do you want to do?
+              {leaveMode === 'logout'
+                ? 'This invoice has changes that haven\'t been saved yet. Save them before signing out?'
+                : 'This invoice has changes that haven\'t been saved yet. What do you want to do?'}
             </p>
             <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <button title="Stay on this invoice and keep working" className="btn btn-secondary" onClick={leaveActions.cancel}>
                 Keep editing
               </button>
-              <button title="Leave without saving your changes" className="btn btn-secondary" style={{ color: '#dc2626', borderColor: '#fca5a5' }} onClick={leaveActions.discardAndExit}>
-                Discard &amp; leave
+              <button title={leaveMode === 'logout' ? 'Sign out without saving your changes' : 'Leave without saving your changes'} className="btn btn-secondary" style={{ color: '#dc2626', borderColor: '#fca5a5' }} onClick={leaveActions.discardAndExit}>
+                {leaveMode === 'logout' ? 'Discard & sign out' : 'Discard & leave'}
               </button>
-              <button title="Save your changes, then leave" className="btn btn-primary" onClick={leaveActions.saveAndExit}>
-                Save &amp; leave
+              <button title={leaveMode === 'logout' ? 'Save your changes, then sign out' : 'Save your changes, then leave'} className="btn btn-primary" onClick={leaveActions.saveAndExit}>
+                {leaveMode === 'logout' ? 'Save & sign out' : 'Save & leave'}
               </button>
             </div>
           </div>

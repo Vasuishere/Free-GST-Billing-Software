@@ -2541,8 +2541,21 @@ app.get('/api/version', (req, res) => {
   res.json({ current: pkg.version, pid: process.pid, lockId: LOCK_ID, books: req.socket.encrypted ? undefined : APP_HOME });
 });
 
+app.all('/api/auth/:action', async (req, res) => {
+  try {
+    const { handleAuthRequest } = await import('./lib/appAuth.js');
+    return await handleAuthRequest(req, res, req.params.action, {
+      envFilePath: path.join(__dirname, '.env'),
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Authentication failed.' });
+  }
+});
+
 app.get('/api/gstin/:gstin', async (req, res) => {
   try {
+    const { requireAuthSession } = await import('./lib/appAuth.js');
+    if (!requireAuthSession(req, res, { envFilePath: path.join(__dirname, '.env') })) return undefined;
     let apiKey = process.env.GSTINAPI_KEY;
     if (!apiKey) {
       const envPath = path.join(__dirname, '.env');

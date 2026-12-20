@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
-import { PanelLeftOpen, PanelLeftClose, Home, FileText, Settings, Plus, Users, Package, BarChart3, Wallet, RefreshCw, Receipt, BookOpen, Moon, Sun, Download, X, ShoppingCart, ChevronDown, Building2, Pencil, HelpCircle, Search, Command, Bell, Calculator, Menu, Heart, Banknote, Truck, ClipboardList, History } from 'lucide-react';
+import { PanelLeftOpen, PanelLeftClose, Home, FileText, Settings, Plus, Users, Package, BarChart3, Wallet, RefreshCw, Receipt, BookOpen, Moon, Sun, Download, X, ShoppingCart, ChevronDown, Building2, Pencil, HelpCircle, Search, Command, Bell, Calculator, Menu, Heart, Banknote, Truck, ClipboardList, History, LogOut } from 'lucide-react';
 import { getAllProfilesWithHidden, getProfile, switchBusiness, getEnabledModules, getMenuOrder, getMenuHidden, getMenuDots, onMenuChanged, getAllBills, getAllProducts, getAllRecurring, getStockAlertSettings, runUpdateNow, getLockStatus, visibleProfiles, hasHiddenProfiles, openHiddenCompanies, isOpenedHidden, DATA_SAVED_EVENT } from './store';
 import { isModuleEnabled, localToday, DOCS_URL, trackedStock } from './utils';
 import { isLocalhostOrigin, isBrowserMode, enableBrowserMode, browserApiFetch } from './utils/browserApi';
@@ -126,7 +126,7 @@ const fromControlPanel = (view) => {
   return 'settings';
 };
 
-function App() {
+function App({ userEmail = '', onLogout = null } = {}) {
   // v1.10.86 - the second first-run window (SetupWizard: business type, paper,
   // language) is gone; the welcome asks the business type itself.
   const [currentView, setCurrentView] = useState(() => {
@@ -1509,6 +1509,17 @@ function App() {
                 </button>
               ),
             })[id])}
+            {onLogout && (
+              <button
+                type="button"
+                className="nav-btn"
+                onClick={onLogout}
+                title={userEmail ? `Sign out (${userEmail})` : 'Sign out'}
+                style={{ color: 'var(--danger, #dc2626)' }}
+              >
+                <LogOut size={18} /> Sign Out
+              </button>
+            )}
           </div>
         </nav>
       </div>

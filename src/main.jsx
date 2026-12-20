@@ -1,8 +1,9 @@
-import { StrictMode } from 'react'
+import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
 import App from './App.jsx'
-import AppLockGate from './components/AppLock.jsx'
+import AuthGate from './components/AuthGate.jsx'
+import AppLockGate, { StartingNote } from './components/AppLock.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { toast } from './components/Toast.jsx'
 import { logProblem } from './utils/problemLog'
@@ -188,24 +189,42 @@ window.addEventListener('unhandledrejection', (e) => {
 // throwing (storage blocked by a privacy setting, say) used to leave a blank
 // window with no message.
 const safely = (fn) => { try { fn() } catch (err) { try { logProblem({ kind: 'start-up', message: err?.message || String(err), stack: err?.stack }) } catch { /* never throw here */ } } }
-restorePrefs().catch(() => false).then((restored) => {
-  safely(() => startMirroring(restored))
-  // v1.10.86 - App colour, Text size and Compact lists (Settings ->
-  // Appearance), before the first paint so the app never flashes the default.
-  safely(applyAppLook)
-  safely(startTooltips)
-  safely(startSpelling)
-  createRoot(document.getElementById('root')).render(
-    <StrictMode>
-      {/* v1.10.83 - two last lines against a white screen: around the
-          PIN gate, and around the app inside it. */}
+
+function AuthenticatedApp({ userEmail, onLogout }) {
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    restorePrefs().catch(() => false).then((restored) => {
+      if (cancelled) return;
+      safely(() => startMirroring(restored));
+      setReady(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  if (!ready) return <StartingNote />;
+  return (
+    <AppLockGate>
       <ErrorBoundary>
-        <AppLockGate>
-          <ErrorBoundary>
-            <App />
-          </ErrorBoundary>
-        </AppLockGate>
+        <App userEmail={userEmail} onLogout={onLogout} />
       </ErrorBoundary>
-    </StrictMode>,
-  )
-})
+    </AppLockGate>
+  );
+}
+
+safely(applyAppLook)
+safely(startTooltips)
+safely(startSpelling)
+createRoot(document.getElementById('root')).render(
+  <StrictMode>
+    {/* v1.10.83 - outer boundary guards the auth & lock screens too. */}
+    <ErrorBoundary>
+      <AuthGate>
+        {({ userEmail, onLogout }) => (
+          <AuthenticatedApp userEmail={userEmail} onLogout={onLogout} />
+        )}
+      </AuthGate>
+    </ErrorBoundary>
+  </StrictMode>,
+)

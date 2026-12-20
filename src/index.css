@@ -4516,6 +4516,110 @@ html:not([data-theme="dark"]) .mobile-topbar-btn .nav-dot { box-shadow: 0 0 0 2p
 .app-lock-path { display: block; margin: 0.4rem 0; padding: 0.4rem 0.6rem; border-radius: 6px; background: var(--input-bg, rgba(100, 116, 139, 0.12)); font-size: 0.78rem; word-break: break-all; }
 .app-lock-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.4rem; }
 
+/* Email + password login card (AuthGate.jsx) */
+.app-auth-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 2rem 1.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  text-align: left;
+}
+.app-auth-card h1 {
+  font-size: 1.35rem;
+  margin: 0;
+  text-align: center;
+}
+.app-auth-badge {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  margin: 0 auto 0.15rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--primary);
+}
+.app-auth-subtitle {
+  margin: 0;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.app-auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.app-auth-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.app-auth-input-icon {
+  position: absolute;
+  left: 0.75rem;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.app-auth-input {
+  width: 100%;
+  padding-left: 2.35rem;
+}
+.app-auth-input-password {
+  padding-right: 2.5rem;
+}
+.app-auth-eye {
+  position: absolute;
+  right: 0.5rem;
+  background: none;
+  border: 0;
+  padding: 0.35rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+}
+.app-auth-eye:hover {
+  color: var(--text-primary);
+}
+.app-auth-error {
+  margin: 0;
+  text-align: center;
+}
+.app-auth-submit {
+  width: 100%;
+  justify-content: center;
+  margin-top: 0.25rem;
+  padding: 0.65rem 1rem;
+  font-size: 0.95rem;
+}
+.app-auth-logout-banner {
+  position: fixed;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 9999;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  border: 1px solid var(--danger, #dc2626);
+  background: var(--bg-secondary, #ffffff);
+  color: var(--text-primary);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+  font-size: 0.85rem;
+}
+.app-auth-logout-actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
 /* v1.10.81 - welcome note for new users (WelcomeCard.jsx). Dark first, as the
    rest of this file; light below. */
 .welcome-card {
