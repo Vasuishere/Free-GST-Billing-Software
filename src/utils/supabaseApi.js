@@ -6,6 +6,103 @@ const DEFAULT_COMPANY_ID = '00000000-0000-0000-0000-000000000001';
 let cachedCompanyId = null;
 let companyIdPromise = null;
 
+function isMissingMaterialRpc(err) {
+  const code = String(err?.code || '').toUpperCase();
+  const msg = String(err?.message || '').toLowerCase();
+  if (!err || code === '42501' || msg.includes('permission denied')) return false;
+  return code === 'PGRST202'
+    || code === 'PGRST205'
+    || code === '42883'
+    || code === '42P01'
+    || err?.status === 404
+    || msg.includes('could not find the function')
+    || msg.includes('could not find the table')
+    || (msg.includes('material_id_counters') && msg.includes('does not exist'))
+    || (msg.includes('next_material_id') && msg.includes('does not exist'))
+    || (msg.includes('raise_material_id_counter') && msg.includes('does not exist'))
+    || (msg.includes('repair_product_material_id') && msg.includes('does not exist'));
+}
+
+function isDuplicateMaterialIdError(err) {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  return code === '23505' && msg.includes('idx_products_company_material_id');
+}
+
+async function readAppSettingsMeta(companyId) {
+  const { data: row, error } = await supabase
+    .from('app_settings')
+    .select('meta, updated_at')
+    .eq('company_id', companyId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return row || null;
+}
+
+async function allocateOrRaiseMetaMaterialId(companyId, { minAfter = MATERIAL_ID_MIN - 1, raiseTo = null } = {}) {
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const row = await readAppSettingsMeta(companyId);
+    const curMeta = row?.meta || {};
+    const curStored = Number(curMeta.counter_materialId) || 0;
+    const nextVal = raiseTo !== null
+      ? Math.max(curStored, raiseTo)
+      : Math.max(curStored, minAfter, MATERIAL_ID_MIN - 1) + 1;
+
+    if (nextVal > MATERIAL_ID_MAX) {
+      throw new Error(raiseTo !== null ? 'Material ID counter is outside the supported range' : 'No unused 6-digit Material IDs remain');
+    }
+    if (raiseTo !== null && nextVal <= curStored) {
+      return curStored;
+    }
+
+    const nextMeta = { ...curMeta, counter_materialId: nextVal };
+    if (!row) {
+      const { error: insErr } = await supabase
+        .from('app_settings')
+        .insert({ company_id: companyId, meta: nextMeta });
+      if (!insErr) return nextVal;
+      if (insErr.code === '23505') continue;
+      throw new Error(insErr.message);
+    }
+
+    let q = supabase
+      .from('app_settings')
+      .update({ meta: nextMeta })
+      .eq('company_id', companyId);
+    if (row.updated_at) q = q.eq('updated_at', row.updated_at);
+    const { data: updated, error: upErr } = await q.select('meta');
+    if (upErr) throw new Error(upErr.message);
+    if (Array.isArray(updated) && updated.length > 0) return nextVal;
+  }
+  throw new Error('Could not reserve Material ID due to concurrent updates; please retry');
+}
+
+async function readMaterialHighWater(companyId, currentMax) {
+  const [counterRes, settingsRow] = await Promise.all([
+    supabase
+      .from('material_id_counters')
+      .select('last_value')
+      .eq('company_id', companyId)
+      .maybeSingle(),
+    readAppSettingsMeta(companyId),
+  ]);
+  let tableAvailable = true;
+  let tableLast = 0;
+  if (counterRes.error) {
+    if (!isMissingMaterialRpc(counterRes.error)) throw new Error(counterRes.error.message);
+    tableAvailable = false;
+  } else {
+    tableLast = Number(counterRes.data?.last_value) || 0;
+  }
+  const metaLast = Number(settingsRow?.meta?.counter_materialId) || 0;
+  return {
+    tableAvailable,
+    tableLast,
+    metaLast,
+    highWater: Math.max(tableLast, metaLast, currentMax, MATERIAL_ID_MIN - 1),
+  };
+}
+
 export function clearSupabaseSessionCache() {
   cachedCompanyId = null;
   companyIdPromise = null;
@@ -195,19 +292,47 @@ export async function supabaseApiFetch(url, options = {}) {
   const userId = null;
 
   if (parts[0] === 'products' && parts[2] === 'material-id' && method === 'POST') {
-    const { data: existing, error } = await supabase
-      .from('products')
-      .select('id, data')
-      .eq('company_id', companyId);
-    if (error) throw new Error(error.message);
-    const currentMax = (existing || []).reduce((max, row) => Math.max(max, materialIdNumber(row.data?.materialId)), MATERIAL_ID_MIN - 1);
-    const { data: materialId, error: repairError } = await supabase.rpc('repair_product_material_id', {
-      p_company_id: companyId,
-      p_product_id: decodeURIComponent(parts[1]),
-      p_after: currentMax,
-    });
-    if (repairError) throw new Error(repairError.message);
-    return { success: true, id: decodeURIComponent(parts[1]), materialId: String(materialId) };
+    const productId = decodeURIComponent(parts[1]);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { data: existing, error } = await supabase
+        .from('products')
+        .select('id, data, updated_at')
+        .eq('company_id', companyId);
+      if (error) throw new Error(error.message);
+      const currentMax = (existing || []).reduce((max, row) => Math.max(max, materialIdNumber(row.data?.materialId)), MATERIAL_ID_MIN - 1);
+      if (attempt === 0) {
+        const { data: materialId, error: repairError } = await supabase.rpc('repair_product_material_id', {
+          p_company_id: companyId,
+          p_product_id: productId,
+          p_after: currentMax,
+        });
+        if (!repairError) return { success: true, id: productId, materialId: String(materialId) };
+        if (!isMissingMaterialRpc(repairError)) throw new Error(repairError.message);
+      }
+      const target = (existing || []).find((row) => row.id === productId);
+      if (!target) throw new Error('Product no longer exists');
+      const existingMat = String(target.data?.materialId || '').trim();
+      const dup = isMaterialId(existingMat) && (existing || []).some((r) => r.id !== productId && materialIdNumber(r.data?.materialId) === materialIdNumber(existingMat));
+      if (isMaterialId(existingMat) && !dup) return { success: true, id: productId, materialId: existingMat };
+
+      const { tableLast } = await readMaterialHighWater(companyId, currentMax);
+      const nextVal = await allocateOrRaiseMetaMaterialId(companyId, { minAfter: Math.max(currentMax, tableLast) });
+      let upQuery = supabase
+        .from('products')
+        .update({ data: { ...(target.data || {}), id: productId, materialId: String(nextVal) } })
+        .eq('company_id', companyId)
+        .eq('id', productId);
+      if (target.updated_at) upQuery = upQuery.eq('updated_at', target.updated_at);
+      const { data: updatedRows, error: upErr } = await upQuery.select('id, data');
+      if (upErr) {
+        if (isDuplicateMaterialIdError(upErr)) continue;
+        throw new Error(upErr.message);
+      }
+      if (Array.isArray(updatedRows) && updatedRows.length > 0) {
+        return { success: true, id: productId, materialId: String(nextVal) };
+      }
+    }
+    throw new Error('Could not assign Material ID due to concurrent product updates; please retry');
   }
 
   if (parts[0] === 'import' && method === 'POST') {
@@ -347,51 +472,72 @@ export async function supabaseApiFetch(url, options = {}) {
       const item = { ...(body || {}) };
       if (col === 'products' && !item.id) item.id = `pro_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       if (col === 'products') {
-        const { data: existing, error: existingError } = await supabase
-          .from('products')
-          .select('id, data')
-          .eq('company_id', companyId);
-        if (existingError) throw new Error(existingError.message);
-        const sameProduct = (existing || []).find((row) => row.id === item.id);
-        const currentMax = (existing || []).reduce((max, row) => Math.max(max, materialIdNumber(row.data?.materialId)), MATERIAL_ID_MIN - 1);
-        const submittedMaterialId = String(item.materialId || '').trim();
-        const previousMaterialId = String(sameProduct?.data?.materialId || '').trim();
-        const previousIsUnowned = isMaterialId(previousMaterialId)
-          && !(existing || []).some((row) => row.id !== item.id && materialIdNumber(row.data?.materialId) === materialIdNumber(previousMaterialId));
-        const materialId = isMaterialId(submittedMaterialId)
-          ? submittedMaterialId
-          : previousIsUnowned ? previousMaterialId : '';
-        if (!isMaterialId(materialId)) {
-          const { data: nextId, error: counterError } = await supabase.rpc('next_material_id', {
-            p_company_id: companyId,
-            p_after: currentMax,
-          });
-          if (counterError) throw new Error(counterError.message);
-          if (Number(nextId) > MATERIAL_ID_MAX) throw new Error('No unused 6-digit Material IDs remain');
-          item.materialId = String(nextId);
-        } else {
-          const number = materialIdNumber(materialId);
-          const duplicate = (existing || []).find((row) => row.id !== item.id && materialIdNumber(row.data?.materialId) === number);
-          if (duplicate) throw new Error(`Material ID ${materialId} is already used by another product`);
-          if (sameProduct && isMaterialId(sameProduct.data?.materialId)
-            && String(sameProduct.data.materialId).trim() !== materialId) {
-            throw new Error('A product Material ID cannot be changed');
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const { data: existing, error: existingError } = await supabase
+            .from('products')
+            .select('id, data')
+            .eq('company_id', companyId);
+          if (existingError) throw new Error(existingError.message);
+          const sameProduct = (existing || []).find((row) => row.id === item.id);
+          const currentMax = (existing || []).reduce((max, row) => Math.max(max, materialIdNumber(row.data?.materialId)), MATERIAL_ID_MIN - 1);
+          const submittedMaterialId = String(item.materialId || '').trim();
+          const previousMaterialId = String(sameProduct?.data?.materialId || '').trim();
+          const previousIsUnowned = isMaterialId(previousMaterialId)
+            && !(existing || []).some((row) => row.id !== item.id && materialIdNumber(row.data?.materialId) === materialIdNumber(previousMaterialId));
+          const materialId = isMaterialId(submittedMaterialId)
+            ? submittedMaterialId
+            : previousIsUnowned ? previousMaterialId : '';
+          let autoAllocated = false;
+          if (!isMaterialId(materialId)) {
+            autoAllocated = true;
+            const { tableLast, metaLast } = await readMaterialHighWater(companyId, currentMax);
+            const { data: nextId, error: counterError } = await supabase.rpc('next_material_id', {
+              p_company_id: companyId,
+              p_after: Math.max(currentMax, metaLast),
+            });
+            if (counterError) {
+              if (!isMissingMaterialRpc(counterError)) throw new Error(counterError.message);
+              const nextVal = await allocateOrRaiseMetaMaterialId(companyId, { minAfter: Math.max(currentMax, tableLast) });
+              item.materialId = String(nextVal);
+            } else {
+              if (Number(nextId) > MATERIAL_ID_MAX) throw new Error('No unused 6-digit Material IDs remain');
+              if (Number(nextId) > metaLast) {
+                await allocateOrRaiseMetaMaterialId(companyId, { raiseTo: Number(nextId) });
+              }
+              item.materialId = String(nextId);
+            }
+          } else {
+            const number = materialIdNumber(materialId);
+            const duplicate = (existing || []).find((row) => row.id !== item.id && materialIdNumber(row.data?.materialId) === number);
+            if (duplicate) throw new Error(`Material ID ${materialId} is already used by another product`);
+            if (sameProduct && isMaterialId(sameProduct.data?.materialId)
+              && String(sameProduct.data.materialId).trim() !== materialId) {
+              throw new Error('A product Material ID cannot be changed');
+            }
+            const { tableAvailable, metaLast, highWater } = await readMaterialHighWater(companyId, currentMax);
+            if (!sameProduct && number <= highWater) throw new Error(`Material ID ${materialId} has already been used`);
+            const targetReservation = Math.max(highWater, number);
+            if (tableAvailable) {
+              const { error: raiseError } = await supabase.rpc('raise_material_id_counter', {
+                p_company_id: companyId,
+                p_value: targetReservation,
+              });
+              if (raiseError && !isMissingMaterialRpc(raiseError)) throw new Error(raiseError.message);
+            }
+            if (targetReservation > metaLast) {
+              await allocateOrRaiseMetaMaterialId(companyId, { raiseTo: targetReservation });
+            }
+            item.materialId = materialId;
           }
-          const { data: counter, error: counterReadError } = await supabase
-            .from('material_id_counters')
-            .select('last_value')
-            .eq('company_id', companyId)
-            .maybeSingle();
-          if (counterReadError) throw new Error(counterReadError.message);
-          const highWater = Math.max(Number(counter?.last_value) || MATERIAL_ID_MIN - 1, currentMax);
-          if (!sameProduct && number <= highWater) throw new Error(`Material ID ${materialId} has already been used`);
-          const { error: raiseError } = await supabase.rpc('raise_material_id_counter', {
-            p_company_id: companyId,
-            p_value: number,
-          });
-          if (raiseError) throw new Error(raiseError.message);
-          item.materialId = materialId;
+          const row = toRow(col, item, companyId, userId);
+          const { error } = await supabase.from(tbl).upsert(row, { onConflict: 'company_id,id' });
+          if (error) {
+            if (autoAllocated && isDuplicateMaterialIdError(error)) continue;
+            throw new Error(error.message);
+          }
+          return { success: true, id: row.id, materialId: row.data.materialId };
         }
+        throw new Error('Could not save product due to concurrent Material ID updates; please retry');
       }
       if (col === 'vendors') {
         let prevBank = {};

@@ -268,8 +268,8 @@ export default function InventoryView({ onOpenPurchases }) {
       toast(editingId ? 'Product updated' : 'Product added', 'success');
       closeForm();
       loadProducts();
-    } catch {
-      toast('Failed to save product', 'error');
+    } catch (err) {
+      toast(err?.message || 'Failed to save product', 'error');
     }
   };
 
