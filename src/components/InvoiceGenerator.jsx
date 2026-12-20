@@ -3,7 +3,7 @@ import { Maximize2, ArrowLeft, Plus, Trash2, Download, UserPlus, Pencil, Setting
 import { jsPDF } from 'jspdf';
 import html2canvas from '../utils/invoiceCanvas';
 import { saveBill, saveProduct, deleteBill, applyStockChanges, getNextInvoiceNumber, typedNumberInSeries, raiseInvoiceCounter, getTermsTemplates, getDefaultTermsId, setDefaultTermsId, getLastTermsPreset, setLastTermsPreset, saveTermsTemplate, getAllClients, saveClient, getProfile, getAllProducts, getInvoiceDisplayOptions, saveInvoiceDisplayOptions, patchInvoiceDefaults, getAllProfiles, getRegionMode, saveRecurring, getAllRecurring, getAllBills, getEnabledModules, getBusinessType, activePriceLevels, saveReceipt, deleteReceipt, reserveReceiptNo, getAllReceipts, getAllInquiries } from '../store';
-import { trackedStock, clientPaperPrefs, clientPaperOptions, INVOICE_TYPES, isModuleEnabled, businessKeyOf, GST_DOC_NUMBER, COUNTRIES, deliveryChargeLine, stockEffect, appliedStock, stockDelta, generateEWayBillJSON, formatCurrency, getCountryConfig, getStatesForCountry, getAllUnits, addCustomUnit, removeCustomUnit, getCountriesForRegion, TDS_SECTIONS, TCS_SECTIONS, REMOVED_TCS_SECTIONS, TDS_SECTIONS_2025, TCS_SECTIONS_2025, tdsSectionsFor, tcsSectionsFor, movedSection, sectionOptionLabel, TERMS_PRESETS, getActiveAccounts, getDefaultAccount, getAccountById, getDefaultUnitForMode, filterUnitsByMode, PAPER_SIZES, getPaperSize, computeInvoiceTotals, calculateLineItemTax, GST_SPLIT_EXACT, clientYearToDate, htmlHasText, ORDER_DETAIL_FIELDS, customFieldsOf, invoiceOptionOn, DEFAULT_DECLARATION, decodeGstin, safePageBoundaries, localToday, toLocalIsoDate, parseLocalDate, paymentStatusFor, getStateCode, SALES_INVOICE_TYPES, spreadBillDiscount, amountDue, withReceivedNow, receivedNowPayment } from '../utils';
+import { trackedStock, clientPaperPrefs, clientPaperOptions, INVOICE_TYPES, isModuleEnabled, businessKeyOf, GST_DOC_NUMBER, COUNTRIES, deliveryChargeLine, stockEffect, appliedStock, stockDelta, generateEWayBillJSON, formatCurrency, getCountryConfig, getStatesForCountry, getAllUnits, addCustomUnit, removeCustomUnit, getCountriesForRegion, TDS_SECTIONS, TCS_SECTIONS, REMOVED_TCS_SECTIONS, TDS_SECTIONS_2025, TCS_SECTIONS_2025, tdsSectionsFor, tcsSectionsFor, movedSection, sectionOptionLabel, TERMS_PRESETS, getActiveAccounts, getDefaultAccount, getAccountById, getDefaultUnitForMode, filterUnitsByMode, PAPER_SIZES, getPaperSize, computeInvoiceTotals, calculateLineItemTax, GST_SPLIT_EXACT, clientYearToDate, htmlHasText, ORDER_DETAIL_FIELDS, customFieldsOf, invoiceOptionOn, DEFAULT_DECLARATION, decodeGstin, safePageBoundaries, localToday, toLocalIsoDate, parseLocalDate, paymentStatusFor, getStateCode, SALES_INVOICE_TYPES, spreadBillDiscount, amountDue, withReceivedNow, receivedNowPayment, hasProfileDetails, hasSellerIdentity, findMatchingProfile } from '../utils';
 import { receiptForPayment, withNextReceiptNo } from '../utils/bankMatch';
 import { PAID_MODES, lastPaidMode, rememberPaidMode } from './askPaidMode';
 import { getPrintSettings, savePrintSettings } from '../utils/printSettings';
@@ -925,7 +925,17 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
   const draft = loadDraft();
   const [allProfiles, setAllProfiles] = useState([]);
   const [activeProfile, setActiveProfile] = useState(profileProp);
-  const profile = activeProfile || profileProp;
+  const snapProfile = editingBill?.data?.profile;
+  const snapHasIdentity = hasSellerIdentity(snapProfile);
+  const activeMatchesSnap = !snapHasIdentity || !!findMatchingProfile([activeProfile], snapProfile);
+  const propMatchesSnap = !snapHasIdentity || !!findMatchingProfile([profileProp], snapProfile);
+  const profile = (activeMatchesSnap && hasProfileDetails(activeProfile) ? activeProfile : null)
+    || (propMatchesSnap && hasProfileDetails(profileProp) ? profileProp : null)
+    || (hasProfileDetails(snapProfile) ? snapProfile : null)
+    || (activeMatchesSnap ? activeProfile : null)
+    || (propMatchesSnap ? profileProp : null)
+    || snapProfile
+    || {};
   // v1.10.86 - a brand-new invoice (not a draft, an edit or a copy) starts
   // from Settings -> "New invoice starts with" (utils/invoiceStart.js). The
   // browser copy of the defaults is read here; the server copy, a moment
@@ -1929,12 +1939,15 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
   useEffect(() => {
     if (!editingBill?.data?.profile || allProfiles.length === 0) return;
     const snap = editingBill.data.profile;
-    const liveMatch = allProfiles.find(p =>
-      (p.id && snap.id && p.id === snap.id) ||
-      (p.businessName && p.businessName === snap.businessName)
-    );
+    let liveMatch = null;
+    if (hasSellerIdentity(snap)) {
+      liveMatch = findMatchingProfile(allProfiles, snap);
+    } else if (!hasProfileDetails(snap) && !hasProfileDetails(profileProp)) {
+      const detailed = allProfiles.filter(hasProfileDetails);
+      if (detailed.length === 1) liveMatch = detailed[0];
+    }
     if (liveMatch && liveMatch !== activeProfile) setActiveProfile(liveMatch);
-  }, [editingBill, allProfiles, activeProfile]);
+  }, [editingBill, allProfiles, activeProfile, profileProp]);
 
   const isIssuedInvoice = !!editingBill && !editingBill._isDuplicate && !editingBill._convertToType;
   // v1.10.88 - how CGST and SGST are split (GST_SPLIT_EXACT for new documents);
@@ -1978,10 +1991,8 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
     }
 
     const f = res.fields;
-    let applied = false;
     setClient((prev) => {
       if (normalizeGstinInput(prev.gstin) !== gstin) return prev;
-      applied = true;
       const canFillName = !prev.name?.trim() || prev.name.trim() === autoFilledClientNameRef.current;
       const nextName = canFillName && f.name ? f.name : prev.name;
       if (canFillName && f.name) autoFilledClientNameRef.current = f.name;
@@ -1996,7 +2007,6 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
         pan: f.pan || prev.pan || '',
       };
     });
-    if (!applied) return;
     setGstinHint({
       tone: res.status === 'Active' ? 'ok' : 'warn',
       message: res.message,
@@ -2803,6 +2813,11 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
     // Sync the invoice form with the FULL saved record — dropping
     // country/email/phone/isSEZ here was the SEZ tax bug.
     const ba = data.billingAddress || data;
+    clientGstinRunRef.current += 1;
+    verifiedClientGstinRef.current = normalizeGstinInput(data.gstin);
+    autoFilledClientNameRef.current = '';
+    setVerifyingClientGstin(false);
+    setGstinHint(null);
     setClient({
       name: data.name || '',
       address: ba.address || data.address || '',
@@ -3046,14 +3061,6 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
     // v1.10.76 - editing a cancelled invoice keeps it cancelled. It used to come
     // back as Unpaid: into totals and GST returns again, and now stock too.
     const keepCancelled = isIssued && (serverCopy?.status || editingBill.status) === 'cancelled';
-    // Paid once the payments cover the total less any TDS the client deducts.
-    const computedStatus = paymentStatusFor({ totalAmount: totals.total, data: { totals } }, seedPaidAmount);
-    // Preserve 'overdue' when nothing is paid — otherwise trust the
-    // freshly computed status.
-    const seedStatus = keepCancelled ? 'cancelled' : (computedStatus === 'unpaid' && ownBill && editingBill.status === 'overdue')
-      ? 'overdue'
-      : computedStatus;
-
     // v1.10.86 (#202) - a typed name that is a saved client's (case and
     // spaces aside) is that client, as if picked from the list: the bill gets
     // their exact name, so it never starts a second ledger for them.
@@ -3066,6 +3073,41 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
     // v1.10.87 (#230) - kept from the first save (the server keeps it too).
     const ownTime = editingBill && !editingBill._isDuplicate && !editingBill._convertToType;
     const billCreatedAt = createdAt || serverCopy?.createdAt || (ownTime ? undefined : new Date().toISOString());
+    let billProfile = profile;
+    if (!hasProfileDetails(billProfile)) {
+      const liveProfile = await getProfile().catch(() => null);
+      if (hasProfileDetails(liveProfile) && (!hasSellerIdentity(billProfile) || findMatchingProfile([liveProfile], billProfile))) {
+        billProfile = liveProfile;
+      }
+    }
+    const saveTotals = billProfile !== profile
+      ? computeInvoiceTotals({
+          items,
+          profile: billProfile,
+          client: billClient,
+          details,
+          showGST,
+          taxInclusive,
+          invoiceOptions: {
+            ...invoiceOptions,
+            gstSplit,
+            tcsCumulativeThisYear: clientYtd,
+            tdsCumulativeThisYear: clientYtd,
+            tdsRecorded: isIssuedInvoice ? invoiceOptions.tdsRecorded : undefined,
+          },
+        })
+      : totals;
+    const finalOptionsWithSnapshot = billProfile !== profile && !priorMatchesSelection
+      ? { ...invoiceOptionsWithSnapshot, paymentAccountSnapshot: getAccountById(billProfile, invoiceOptions.selectedAccountId) || null }
+      : invoiceOptionsWithSnapshot;
+    // Paid once the payments cover the total less any TDS the client deducts.
+    const computedStatus = paymentStatusFor({ totalAmount: saveTotals.total, data: { totals: saveTotals } }, seedPaidAmount);
+    // Preserve 'overdue' when nothing is paid — otherwise trust the
+    // freshly computed status.
+    const seedStatus = keepCancelled ? 'cancelled' : (computedStatus === 'unpaid' && ownBill && editingBill.status === 'overdue')
+      ? 'overdue'
+      : computedStatus;
+
     const bill = {
       id: finalInvoiceNumber,
       clientName: billClient.name,
@@ -3074,10 +3116,10 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
       invoiceDate: details.invoiceDate,
       invoiceType,
       currency: invoiceOptions.currency || 'INR',
-      totalAmount: totals.total,
+      totalAmount: saveTotals.total,
       // v1.10.1 — was `cgst + sgst + igst` which omitted UTGST and cess.
       // Reports treated cess as revenue for tobacco/auto/coal sellers.
-      totalTaxAmount: totals.totalTaxAmount ?? (totals.cgst + totals.sgst + (totals.utgst || 0) + totals.igst + (totals.cess || 0)),
+      totalTaxAmount: saveTotals.totalTaxAmount ?? (saveTotals.cgst + saveTotals.sgst + (saveTotals.utgst || 0) + saveTotals.igst + (saveTotals.cess || 0)),
       status: seedStatus,
       paidAmount: seedPaidAmount,
       payments: seedPayments,
@@ -3093,7 +3135,7 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
       ...((serverCopy?.einvoice || einvoice) ? { einvoice: serverCopy?.einvoice || einvoice } : {}),
       // v1.10.83 - the "TDS certificate received" tick from Reports › TDS & TCS.
       ...(ownBill && (serverCopy?.tdsCertificate || editingBill.tdsCertificate) ? { tdsCertificate: true } : {}),
-      data: { profile, client: billClient, details: { ...details, invoiceNumber: finalInvoiceNumber }, items: billItems, totals, invoiceType, customTerms, customNotes, internalNote, extraSections, invoiceOptions: invoiceOptionsWithSnapshot, taxInclusive,
+      data: { profile: billProfile, client: billClient, details: { ...details, invoiceNumber: finalInvoiceNumber }, items: billItems, totals: saveTotals, invoiceType, customTerms, customNotes, internalNote, extraSections, invoiceOptions: finalOptionsWithSnapshot, taxInclusive,
         termsPresetId, termsTemplateId: selectedTermsId,
         // A converted quotation/proforma/challan's stock moved to its invoice:
         // its own record stays empty, or a save would take the stock twice.
@@ -4253,10 +4295,9 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
       if (!frame) {
         frame = document.createElement('iframe');
         frame.id = 'fgsb-print-frame';
-        frame.style.cssText = 'position:fixed;left:-99999px;top:-99999px;width:0;height:0;border:0;';
+        frame.style.cssText = 'position:fixed;left:-99999px;top:-99999px;width:1px;height:1px;border:0;opacity:0;pointer-events:none;';
         document.body.appendChild(frame);
       }
-      frame.src = url;
       frame.onload = () => {
         try { frame.contentWindow.focus(); frame.contentWindow.print(); }
         catch { window.open(url, '_blank'); }
@@ -4264,6 +4305,7 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
         setTimeout(() => { clearTimeout(timer); cleanup(); }, 60_000);
       };
       frame.onerror = () => { clearTimeout(timer); cleanup(); };
+      frame.src = url;
     } catch (err) {
       clearTimeout(timer); cleanup(); throw err;
     }

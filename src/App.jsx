@@ -276,6 +276,7 @@ function App() {
 
   const [serverStatus, setServerStatus] = useState('checking'); // 'checking' | 'online' | 'offline'
   const profileLoaded = useRef(false);
+  const profileEpochRef = useRef(0);
   const [allProfiles, setAllProfiles] = useState([]);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const profileMenuRef = useRef(null);
@@ -526,6 +527,7 @@ function App() {
   // Check if server is running — continuously monitors
   useEffect(() => {
     let cancelled = false;
+    let inFlight = false;
     // v1.10.73 - a busy or older PC can take a few seconds to answer. One
     // slow reply used to replace the whole app with "Needs a Quick Start"
     // mid-invoice. Once the app has loaded, it now takes 3 missed checks in a
@@ -545,19 +547,25 @@ function App() {
         setServerDown(false);
         setServerStatus('online');
         setCanMigrateLocal(hasLocalBrowserData());
-        if (!profileLoaded.current) {
-          profileLoaded.current = true;
+        if (!profileLoaded.current && !inFlight) {
+          inFlight = true;
+          const loadEpoch = profileEpochRef.current;
           try {
             const p = await supabaseApiFetch('/api/profile');
-            if (cancelled) return;
+            if (cancelled || loadEpoch !== profileEpochRef.current) return;
+            profileLoaded.current = true;
             setProfile(p);
             setFirstOpen(false);
             if (!p.businessName && !localStorage.getItem('freegstbill_onboarded')) {
               setShowWelcome(true);
             }
           } catch (err) {
-            profileLoaded.current = false;
-            toast(err?.message || 'Failed to connect to Supabase cloud database', 'error');
+            if (!cancelled && loadEpoch === profileEpochRef.current) {
+              profileLoaded.current = false;
+              toast(err?.message || 'Failed to connect to Supabase cloud database', 'error');
+            }
+          } finally {
+            inFlight = false;
           }
         }
         return;
@@ -574,17 +582,25 @@ function App() {
           misses = 0;
           setServerDown(false);
           setServerStatus('online');
-          if (!profileLoaded.current) {
-            const res = await fetch('/api/profile', { signal: AbortSignal.timeout(8000) });
-            if (!res.ok) throw new Error('not ok');
-            const p = await res.json();
-            profileLoaded.current = true; // only now: a reply cut short is asked again
-            await takeSettingsOf(p); // v1.10.89 (#279)
-            setProfile(p);
-            if (!p.businessName && !localStorage.getItem('freegstbill_onboarded')) {
-              setShowWelcome(true);
+          if (!profileLoaded.current && !inFlight) {
+            inFlight = true;
+            const loadEpoch = profileEpochRef.current;
+            try {
+              const res = await fetch('/api/profile', { signal: AbortSignal.timeout(8000) });
+              if (!res.ok) throw new Error('not ok');
+              const p = await res.json();
+              if (cancelled || loadEpoch !== profileEpochRef.current) return;
+              await takeSettingsOf(p); // v1.10.89 (#279)
+              if (cancelled || loadEpoch !== profileEpochRef.current) return;
+              profileLoaded.current = true; // only now: a reply cut short is asked again
+              setProfile(p);
+              if (!p.businessName && !localStorage.getItem('freegstbill_onboarded')) {
+                setShowWelcome(true);
+              }
+              setFirstOpen(false);
+            } finally {
+              inFlight = false;
             }
-            setFirstOpen(false);
           }
           return;
         }
@@ -599,19 +615,26 @@ function App() {
           enableBrowserMode();
           setServerDown(false);
           setServerStatus('online');
-          if (!profileLoaded.current) {
-            profileLoaded.current = true;
+          if (!profileLoaded.current && !inFlight) {
+            inFlight = true;
+            const loadEpoch = profileEpochRef.current;
             try {
               const p = await browserApiFetch('/api/profile');
-              if (cancelled) return;
+              if (cancelled || loadEpoch !== profileEpochRef.current) return;
               await takeSettingsOf(p);
+              if (cancelled || loadEpoch !== profileEpochRef.current) return;
+              profileLoaded.current = true;
               setProfile(p);
               if (!p.businessName && !localStorage.getItem('freegstbill_onboarded')) {
                 setShowWelcome(true);
               }
               setFirstOpen(false);
             } catch {
-              profileLoaded.current = false;
+              if (!cancelled && loadEpoch === profileEpochRef.current) {
+                profileLoaded.current = false;
+              }
+            } finally {
+              inFlight = false;
             }
           }
           return;
@@ -723,14 +746,21 @@ function App() {
   // another tab, opens another: its form would save the old one over the new.
   const [switches, setSwitches] = useState(0);
   useEffect(() => onSwitchElsewhere(async () => {
-    setProfile(await getProfile());
+    const epoch = ++profileEpochRef.current;
+    const p = await getProfile();
+    if (epoch !== profileEpochRef.current) return;
+    profileLoaded.current = true;
+    setProfile(p);
     setSwitches((n) => n + 1);
   }), []);
   const handleSwitchProfile = async (bp) => {
     setShowProfileMenu(false);
+    const epoch = ++profileEpochRef.current;
     try {
       const loaded = await switchBusiness(bp);
       await takeSettingsOf(loaded); // v1.10.89 (#279) - its own type, features, print style and terms
+      if (epoch !== profileEpochRef.current) return;
+      profileLoaded.current = true;
       setProfile(loaded);
       setSwitches((n) => n + 1);
     } catch {
@@ -1656,7 +1686,7 @@ function App() {
           <IncomeTax key={businessKey} />
         )}
         {currentView === 'settings' && (
-          <SettingsView key={switches} onSaved={async (p) => { await takeSettingsOf(p); setProfile(p); }}
+          <SettingsView key={switches} onSaved={async (p) => { profileEpochRef.current += 1; profileLoaded.current = true; await takeSettingsOf(p); setProfile(p); }}
             onOpenTrash={() => { navigateToView('dashboard'); spotlight({ text: 'Trash', click: true }); }} />
         )}
         {currentView === 'support' && (

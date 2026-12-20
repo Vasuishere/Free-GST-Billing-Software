@@ -260,7 +260,7 @@ const InvoicePreview = React.forwardRef(({ profile: profileProp, client, details
     }
     const docWord = invoiceType === 'proforma' ? 'Proforma Invoice' : 'Invoice';
     const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(profile?.businessName || '')}&am=${upiAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Payment for ${details?.invoiceNumber || docWord}`)}`;
-    QRCode.toDataURL(upiUrl, { width: 120, margin: 1, errorCorrectionLevel: 'M' })
+    QRCode.toDataURL(upiUrl, { width: 280, margin: 1, errorCorrectionLevel: 'M' })
       .then(setQrDataUrl)
       .catch(() => setQrDataUrl(''));
   }, [showUPI, upiId, profile?.businessName, upiAmount, details?.invoiceNumber, currencySymbol, invoiceType]);
@@ -744,8 +744,8 @@ const InvoicePreview = React.forwardRef(({ profile: profileProp, client, details
     const showLogo = eff.thermalShowLogo !== false;
     const showHSN = eff.thermalShowHSN !== false;
     const showRate = eff.thermalShowRate !== false;
-    const qrSizePx = eff.thermalQrSize === 'small' ? 60
-                   : eff.thermalQrSize === 'large' ? 120 : 90;
+    const qrSizePx = eff.thermalQrSize === 'small' ? 80
+                   : eff.thermalQrSize === 'large' ? 150 : 120;
     const cutMark = eff.thermalCutMark !== false;
     const feedLines = Number(eff.thermalFeedLines ?? 2);
     const footerMessage = eff.thermalFooterMessage
@@ -1111,7 +1111,7 @@ const InvoicePreview = React.forwardRef(({ profile: profileProp, client, details
           const isCustomThermal = paperCfg.cssClass === 'paper-thermal-custom';
           const size = isCustomThermal
             ? Math.min(qrSizePx, Math.round(paperCfg.widthMm * 3.78 * 0.55))
-            : (isNarrow ? Math.min(qrSizePx, 90) : qrSizePx);
+            : (isVeryNarrow ? Math.min(qrSizePx, 110) : qrSizePx);
           return (
           <div style={{ padding: secPad, textAlign: 'center', ...dashLine }}>
             <img src={qrDataUrl} alt="UPI QR" className="thermal-qr"
@@ -1574,7 +1574,7 @@ const InvoicePreview = React.forwardRef(({ profile: profileProp, client, details
             <div className={isCompactGst ? 'inv-compact-qr' : undefined} style={{ marginTop: isCompactGst ? '0.4rem' : '1.25rem' }}>
               <h4 className="inv-section-label">SCAN TO PAY (UPI)</h4>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <img src={qrDataUrl} alt="UPI QR" style={{ width: '90px', height: '90px', borderRadius: '6px', border: '1px solid #e2e8f0' }} />
+                <img src={qrDataUrl} alt="UPI QR" style={{ width: '132px', height: '132px', borderRadius: '6px', border: '1px solid #e2e8f0' }} />
                 <div style={{ fontSize: '0.7rem', color: '#475569', lineHeight: 1.5 }}>
                   <p style={{ margin: 0, color: '#475569' }}>UPI ID:</p>
                   <p style={{ margin: 0, color: '#334155', fontWeight: 600, fontSize: '0.75rem' }}>{upiId}</p>

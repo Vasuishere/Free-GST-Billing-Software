@@ -111,10 +111,8 @@ export default function ClientModal({ show, onClose, onSave, client, isEditing, 
     }
 
     const f = res.fields;
-    let applied = false;
     setForm((prev) => {
       if (normalizeGstinInput(prev.gstin) !== gstin) return prev;
-      applied = true;
       const canFillName = !prev.name?.trim() || prev.name.trim() === autoFilledNameRef.current;
       const nextName = canFillName && f.name ? f.name : prev.name;
       if (canFillName && f.name) autoFilledNameRef.current = f.name;
@@ -129,7 +127,6 @@ export default function ClientModal({ show, onClose, onSave, client, isEditing, 
         pan: f.pan || prev.pan || '',
       };
     });
-    if (!applied) return;
     setGstinVerifyResult({
       ok: true,
       status: res.status,

@@ -2,7 +2,7 @@
 // of Dashboard.jsx, where it was made for the WhatsApp button, so the Clients
 // account's WhatsApp button sends the same PDF). The A4 page helpers moved
 // with it; Dashboard's Bulk PDF imports them from here.
-import { INVOICE_TYPES, getPaperSize } from '../utils';
+import { INVOICE_TYPES, getPaperSize, hasProfileDetails, hasSellerIdentity, findMatchingProfile } from '../utils';
 import { singleTableLines } from './invoiceFit';
 
 // v1.10.79 - put a captured invoice on A4 pages. It used to be drawn into one
@@ -49,8 +49,70 @@ export function safeBreaks(el, canvas) {
     .sort((a, b) => a - b);
 }
 
-export async function billPdfBlob(bill) {
+function mergeLiveSellerProfile(snap, live, bill) {
+  const opts = bill?.data?.invoiceOptions;
+  const hasSnapshot = !!opts?.paymentAccountSnapshot;
+  const selectedId = opts?.selectedAccountId;
+  const snapAccounts = Array.isArray(snap?.paymentAccounts) ? snap.paymentAccounts : null;
+  const snapHasBankFields = !!(snap?.bankName || snap?.accountNumber || snap?.ifsc || snap?.swift || snap?.upiId);
+  // Pre-v1.10.18 bills have no paymentAccountSnapshot; preserve the saved
+  // profile's account fields so live Settings edits do not rewrite old bills.
+  const preserveSnapAccounts = !hasSnapshot && (
+    (selectedId && snapAccounts?.some((a) => a?.id === selectedId)) ||
+    (selectedId === 'legacy' && snapHasBankFields) ||
+    (!selectedId && ((snapAccounts && snapAccounts.length > 0) || snapHasBankFields))
+  );
+  const merged = { ...snap, ...live };
+  if (preserveSnapAccounts) {
+    if (snapAccounts && snapAccounts.length > 0) merged.paymentAccounts = snap.paymentAccounts;
+    else delete merged.paymentAccounts;
+    for (const key of ['bankName', 'accountNumber', 'ifsc', 'swift', 'upiId']) {
+      if (snap[key] !== undefined) merged[key] = snap[key];
+      else delete merged[key];
+    }
+  }
+  return merged;
+}
+
+export async function resolveBillProfile(bill, { currentProfile = null, allProfiles = null } = {}) {
+  const snap = bill?.data?.profile || {};
+  let profilesList = Array.isArray(allProfiles) ? allProfiles : null;
+  let active = currentProfile;
+
+  try {
+    if (!profilesList || (!hasProfileDetails(active) && !hasProfileDetails(snap))) {
+      const storeMod = await import('../store');
+      const [loadedAll, loadedCurrent] = await Promise.all([
+        profilesList ? Promise.resolve(profilesList) : storeMod.getAllProfiles().catch(() => []),
+        hasProfileDetails(active) ? Promise.resolve(active) : storeMod.getProfile().catch(() => null),
+      ]);
+      if (!profilesList && Array.isArray(loadedAll)) profilesList = loadedAll;
+      if (!hasProfileDetails(active) && loadedCurrent) active = loadedCurrent;
+    }
+  } catch { /* fallback to snapshot only in tests without store */ }
+
+  if (hasSellerIdentity(snap)) {
+    const candidates = [
+      ...(Array.isArray(profilesList) ? profilesList : []),
+      ...(active ? [active] : []),
+    ];
+    const liveMatch = findMatchingProfile(candidates, snap);
+    if (liveMatch && hasProfileDetails(liveMatch)) {
+      return mergeLiveSellerProfile(snap, liveMatch, bill);
+    }
+    return snap;
+  }
+
+  if (hasProfileDetails(snap)) return snap;
+  if (hasProfileDetails(active)) return mergeLiveSellerProfile(snap, active, bill);
+  const detailed = Array.isArray(profilesList) ? profilesList.filter(hasProfileDetails) : [];
+  if (detailed.length === 1) return mergeLiveSellerProfile(snap, detailed[0], bill);
+  return snap;
+}
+
+export async function billPdfBlob(bill, fallbackProfile = null) {
   const data = bill.data || {};
+  const resolvedProfile = await resolveBillProfile(bill, { currentProfile: fallbackProfile });
   const { jsPDF } = await import('jspdf');
   const html2canvas = (await import('./invoiceCanvas')).default;
   const InvoicePreviewMod = await import('../components/InvoicePreview');
@@ -66,7 +128,7 @@ export async function billPdfBlob(bill) {
   try {
     await new Promise((resolve) => {
       root.render(createElement(InvoicePreviewMod.default, {
-        profile: data.profile, client: data.client, details: data.details, items: data.items,
+        profile: resolvedProfile, client: data.client, details: data.details, items: data.items,
         totals: data.totals, invoiceType: data.invoiceType, customTerms: data.customTerms,
         customNotes: data.customNotes, extraSections: data.extraSections, options: data.invoiceOptions,
         cancelled: bill.status === 'cancelled', einvoice: bill.einvoice,

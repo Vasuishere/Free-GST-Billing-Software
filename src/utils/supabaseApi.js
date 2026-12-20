@@ -4,9 +4,11 @@ import { isMaterialId, materialIdNumber, MATERIAL_ID_MAX, MATERIAL_ID_MIN } from
 
 const DEFAULT_COMPANY_ID = '00000000-0000-0000-0000-000000000001';
 let cachedCompanyId = null;
+let companyIdPromise = null;
 
 export function clearSupabaseSessionCache() {
   cachedCompanyId = null;
+  companyIdPromise = null;
 }
 
 function maskVal(val) {
@@ -37,30 +39,36 @@ function sanitiseVendor(v) {
 export async function ensureActiveCompanyId() {
   if (!supabase) throw new Error('Supabase is not configured');
   if (cachedCompanyId) return cachedCompanyId;
+  if (!companyIdPromise) {
+    companyIdPromise = (async () => {
+      const { data: companies, error: compErr } = await supabase
+        .from('companies')
+        .select('id')
+        .order('created_at', { ascending: true })
+        .limit(1);
+      if (compErr) throw new Error(compErr.message);
 
-  const { data: companies, error: compErr } = await supabase
-    .from('companies')
-    .select('id')
-    .order('created_at', { ascending: true })
-    .limit(1);
-  if (compErr) throw new Error(compErr.message);
+      if (companies && companies.length > 0) {
+        cachedCompanyId = companies[0].id;
+        return cachedCompanyId;
+      }
 
-  if (companies && companies.length > 0) {
-    cachedCompanyId = companies[0].id;
-    return cachedCompanyId;
+      const { error: insertErr } = await supabase
+        .from('companies')
+        .upsert({ id: DEFAULT_COMPANY_ID, name: 'Default Company' }, { onConflict: 'id' });
+      if (insertErr) throw new Error(insertErr.message);
+
+      await supabase
+        .from('app_settings')
+        .upsert({ company_id: DEFAULT_COMPANY_ID }, { onConflict: 'company_id' });
+
+      cachedCompanyId = DEFAULT_COMPANY_ID;
+      return cachedCompanyId;
+    })().finally(() => {
+      companyIdPromise = null;
+    });
   }
-
-  const { error: insertErr } = await supabase
-    .from('companies')
-    .upsert({ id: DEFAULT_COMPANY_ID, name: 'Default Company' }, { onConflict: 'id' });
-  if (insertErr) throw new Error(insertErr.message);
-
-  await supabase
-    .from('app_settings')
-    .upsert({ company_id: DEFAULT_COMPANY_ID }, { onConflict: 'company_id' });
-
-  cachedCompanyId = DEFAULT_COMPANY_ID;
-  return cachedCompanyId;
+  return companyIdPromise;
 }
 
 const CORE_TABLES = new Set([

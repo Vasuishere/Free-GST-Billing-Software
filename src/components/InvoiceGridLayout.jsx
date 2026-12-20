@@ -197,7 +197,7 @@ function UpiQr({ ctx }) {
   if (!ctx.qrDataUrl) return null;
   return (
     <div {...blockProps} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
-      <img src={ctx.qrDataUrl} alt="UPI QR" style={{ width: 72, height: 72 }} />
+      <img src={ctx.qrDataUrl} alt="UPI QR" style={{ width: 112, height: 112 }} />
       <div style={small}>Scan to pay (UPI)<br /><strong>{ctx.upiId}</strong></div>
     </div>
   );

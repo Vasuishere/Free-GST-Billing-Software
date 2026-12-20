@@ -2899,3 +2899,30 @@ export function splitPurchaseTax(tax, interstate) {
   const cgst = Math.round(t * 50) / 100;
   return { cgst, sgst: Math.round((t - cgst) * 100) / 100, igst: 0 };
 }
+
+export const hasProfileDetails = (p) => !!(p && (p.businessName || p.gstin || p.address));
+
+export const hasSellerIdentity = (p) => !!(
+  p && (p.id || String(p.businessName || '').trim() || String(p.gstin || '').trim())
+);
+
+/**
+ * Resolve a live profile matching `target` without allowing name collisions
+ * across distinct profile IDs.
+ */
+export function findMatchingProfile(candidates, target) {
+  if (!Array.isArray(candidates) || !hasSellerIdentity(target)) return null;
+  const pick = (pred) => candidates.find((p) => pred(p) && hasProfileDetails(p)) || candidates.find(pred) || null;
+  if (target.id) {
+    return pick((p) => p?.id && p.id === target.id);
+  }
+  const targetName = String(target.businessName || '').trim().toLowerCase();
+  if (targetName) {
+    return pick((p) => p?.businessName && String(p.businessName).trim().toLowerCase() === targetName);
+  }
+  const targetGstin = String(target.gstin || '').trim().toUpperCase();
+  if (targetGstin) {
+    return pick((p) => p?.gstin && String(p.gstin).trim().toUpperCase() === targetGstin);
+  }
+  return null;
+}

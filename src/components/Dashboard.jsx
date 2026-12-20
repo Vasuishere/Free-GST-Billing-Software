@@ -11,7 +11,7 @@ import { prepareEInvoices, parseIrpResponse, matchIrnEntries, downloadJson, einv
 import { EInvoiceReport } from './EInvoiceModal';
 import { downloadBlob, openWhatsAppShare, invoiceShareMessage, sendPdfOnWhatsApp } from '../utils/share';
 // v1.10.86 - the single-invoice PDF moved to utils/billPdf.js (Clients uses it too).
-import { addCanvasAsA4Pages, safeBreaks, billPdfBlob, billPdfName } from '../utils/billPdf';
+import { addCanvasAsA4Pages, safeBreaks, billPdfBlob, billPdfName, resolveBillProfile } from '../utils/billPdf';
 import PageHeader, { BarButton } from './PageHeader';
 import ActionsMenu from './ActionsMenu';
 import BulkCsvImport from './BulkCsvImport';
@@ -1392,14 +1392,15 @@ export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDupl
             const base = String(bill.invoiceNumber || `invoice-${i + 1}`).replace(/[\\/:*?"<>|]+/g, '-');
             let name = `${base}.pdf`;
             for (let n = 2; files[name]; n++) name = `${base} (${n}).pdf`;
-            files[name] = new Uint8Array(await (await billPdfBlob(bill)).arrayBuffer());
+            files[name] = new Uint8Array(await (await billPdfBlob(bill, profile)).arrayBuffer());
             ok++;
           } catch { /* skip broken bill silently */ }
           continue;
         }
+        const resolvedProfile = await resolveBillProfile(bill, { currentProfile: profile });
         await new Promise((resolve) => {
           root.render(createElement(InvoicePreviewMod.default, {
-            profile: data.profile, client: data.client, details: data.details, items: data.items,
+            profile: resolvedProfile, client: data.client, details: data.details, items: data.items,
             totals: data.totals, invoiceType: data.invoiceType, customTerms: data.customTerms,
             customNotes: data.customNotes, extraSections: data.extraSections, options: data.invoiceOptions,
             cancelled: bill.status === 'cancelled', einvoice: bill.einvoice,
@@ -1494,7 +1495,7 @@ export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDupl
   const downloadBill = async (bill) => {
     setBulkBusy(true);
     try {
-      downloadBlob(await billPdfBlob(bill), billPdfName(bill));
+      downloadBlob(await billPdfBlob(bill, profile), billPdfName(bill));
       toast(`${bill.invoiceNumber} downloaded`, 'success');
     } catch (err) {
       console.error('Invoice download failed:', err);

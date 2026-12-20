@@ -528,9 +528,9 @@ export default function PrintSettings() {
           {settings.showUPI && (
             <SelectRow label="UPI QR size" value={settings.qrSize} onChange={v => set({ qrSize: v })}
               options={[
-                ['small', 'Small (60 × 60 px)'],
-                ['medium', 'Medium (90 × 90 px)'],
-                ['large', 'Large (120 × 120 px)'],
+                ['small', 'Small (80 × 80 px)'],
+                ['medium', 'Medium (120 × 120 px)'],
+                ['large', 'Large (150 × 150 px)'],
               ]} />
           )}
         </SettingGroup>
