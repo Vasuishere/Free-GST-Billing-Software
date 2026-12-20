@@ -3,8 +3,159 @@ import { importBackupIntoSupabase } from './supabaseBackupImport';
 import { isMaterialId, materialIdNumber, MATERIAL_ID_MAX, MATERIAL_ID_MIN } from './materialId';
 
 const DEFAULT_COMPANY_ID = '00000000-0000-0000-0000-000000000001';
+const SUPABASE_CACHE_TTL_MS = 5 * 60 * 1000;
 let cachedCompanyId = null;
 let companyIdPromise = null;
+let cachedSettings = null;
+let settingsPromise = null;
+let settingsGeneration = 0;
+const collectionCache = new Map();
+const collectionInFlight = new Map();
+const collectionGeneration = new Map();
+const loadedCollections = new Set();
+
+function cloneValue(val) {
+  if (val == null || typeof val !== 'object') return val;
+  if (typeof structuredClone === 'function') return structuredClone(val);
+  return JSON.parse(JSON.stringify(val));
+}
+
+function normalizeCollectionKey(col) {
+  return col === 'suppliers' ? 'vendors' : col;
+}
+
+function cacheKeyFor(companyId, col) {
+  return `${companyId}:${normalizeCollectionKey(col)}`;
+}
+
+function invalidateSettingsCache() {
+  settingsGeneration += 1;
+  cachedSettings = null;
+  settingsPromise = null;
+}
+
+function updateCachedSettingsRow(companyId, updater) {
+  settingsGeneration += 1;
+  settingsPromise = null;
+  if (!cachedSettings || cachedSettings.companyId !== companyId) {
+    cachedSettings = null;
+    return;
+  }
+  const nextRow = updater(cloneValue(cachedSettings.row || {}));
+  cachedSettings = {
+    companyId,
+    row: nextRow,
+    expiresAt: Date.now() + SUPABASE_CACHE_TTL_MS,
+  };
+}
+
+function invalidateCollectionCache(col, companyId = cachedCompanyId) {
+  const norm = normalizeCollectionKey(col);
+  if (!companyId) {
+    const suffix = `:${norm}`;
+    for (const k of collectionCache.keys()) if (k.endsWith(suffix)) collectionCache.delete(k);
+    for (const k of collectionInFlight.keys()) if (k.endsWith(suffix)) collectionInFlight.delete(k);
+    for (const k of collectionGeneration.keys()) if (k.endsWith(suffix)) collectionGeneration.set(k, (collectionGeneration.get(k) || 0) + 1);
+    return;
+  }
+  const key = `${companyId}:${norm}`;
+  collectionGeneration.set(key, (collectionGeneration.get(key) || 0) + 1);
+  collectionCache.delete(key);
+  collectionInFlight.delete(key);
+}
+
+export function clearSupabaseDataCache() {
+  invalidateSettingsCache();
+  for (const k of collectionCache.keys()) {
+    collectionGeneration.set(k, (collectionGeneration.get(k) || 0) + 1);
+  }
+  for (const k of collectionInFlight.keys()) {
+    collectionGeneration.set(k, (collectionGeneration.get(k) || 0) + 1);
+  }
+  collectionCache.clear();
+  collectionInFlight.clear();
+  loadedCollections.clear();
+}
+
+export function hasLoadedSupabaseCollection(col) {
+  if (!cachedCompanyId) return false;
+  return loadedCollections.has(cacheKeyFor(cachedCompanyId, col));
+}
+
+export function isSupabaseCollectionCached(col) {
+  if (!cachedCompanyId) return false;
+  const entry = collectionCache.get(cacheKeyFor(cachedCompanyId, col));
+  return !!(entry && entry.expiresAt > Date.now());
+}
+
+export function isSupabaseCollectionPendingOrCached(col) {
+  if (!cachedCompanyId) return false;
+  const key = cacheKeyFor(cachedCompanyId, col);
+  const entry = collectionCache.get(key);
+  return !!(collectionInFlight.has(key) || (entry && entry.expiresAt > Date.now()));
+}
+
+async function readAppSettingsRow(companyId) {
+  const { data: row, error } = await supabase
+    .from('app_settings')
+    .select('profile, meta, local_prefs')
+    .eq('company_id', companyId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return row || { profile: null, meta: {}, local_prefs: {} };
+}
+
+async function getAppSettingsRow(companyId) {
+  if (cachedSettings && cachedSettings.companyId === companyId && cachedSettings.expiresAt > Date.now()) {
+    return cloneValue(cachedSettings.row);
+  }
+  if (!settingsPromise || settingsPromise.companyId !== companyId) {
+    const gen = settingsGeneration;
+    const promise = (async () => {
+      const normalized = await readAppSettingsRow(companyId);
+      if (gen === settingsGeneration) {
+        cachedSettings = {
+          companyId,
+          row: cloneValue(normalized),
+          expiresAt: Date.now() + SUPABASE_CACHE_TTL_MS,
+        };
+      }
+      return normalized;
+    })().finally(() => {
+      if (settingsPromise?.promise === promise) settingsPromise = null;
+    });
+    settingsPromise = { companyId, promise };
+  }
+  return cloneValue(await settingsPromise.promise);
+}
+
+async function fetchCollectionCached(col, companyId, loader) {
+  const key = cacheKeyFor(companyId, col);
+  loadedCollections.add(key);
+  const existing = collectionCache.get(key);
+  if (existing && existing.expiresAt > Date.now()) {
+    return cloneValue(existing.data);
+  }
+  if (!collectionInFlight.has(key)) {
+    const gen = collectionGeneration.get(key) || 0;
+    const promise = (async () => {
+      const list = await loader();
+      if ((collectionGeneration.get(key) || 0) === gen) {
+        collectionCache.set(key, {
+          data: cloneValue(list),
+          expiresAt: Date.now() + SUPABASE_CACHE_TTL_MS,
+        });
+      }
+      return list;
+    })().finally(() => {
+      if (collectionInFlight.get(key) === promise) {
+        collectionInFlight.delete(key);
+      }
+    });
+    collectionInFlight.set(key, promise);
+  }
+  return cloneValue(await collectionInFlight.get(key));
+}
 
 function isMissingMaterialRpc(err) {
   const code = String(err?.code || '').toUpperCase();
@@ -60,7 +211,10 @@ async function allocateOrRaiseMetaMaterialId(companyId, { minAfter = MATERIAL_ID
       const { error: insErr } = await supabase
         .from('app_settings')
         .insert({ company_id: companyId, meta: nextMeta });
-      if (!insErr) return nextVal;
+      if (!insErr) {
+      updateCachedSettingsRow(companyId, (prev) => ({ ...(prev || {}), meta: nextMeta }));
+      return nextVal;
+    }
       if (insErr.code === '23505') continue;
       throw new Error(insErr.message);
     }
@@ -72,7 +226,10 @@ async function allocateOrRaiseMetaMaterialId(companyId, { minAfter = MATERIAL_ID
     if (row.updated_at) q = q.eq('updated_at', row.updated_at);
     const { data: updated, error: upErr } = await q.select('meta');
     if (upErr) throw new Error(upErr.message);
-    if (Array.isArray(updated) && updated.length > 0) return nextVal;
+    if (Array.isArray(updated) && updated.length > 0) {
+      updateCachedSettingsRow(companyId, (prev) => ({ ...(prev || {}), meta: nextMeta }));
+      return nextVal;
+    }
   }
   throw new Error('Could not reserve Material ID due to concurrent updates; please retry');
 }
@@ -106,6 +263,7 @@ async function readMaterialHighWater(companyId, currentMax) {
 export function clearSupabaseSessionCache() {
   cachedCompanyId = null;
   companyIdPromise = null;
+  clearSupabaseDataCache();
 }
 
 function maskVal(val) {
@@ -286,7 +444,24 @@ export async function supabaseApiFetch(url, options = {}) {
 
   if (parts[0] === 'check-update') return { current: '1.10.89', latest: '1.10.89', updateAvailable: false };
   if (parts[0] === 'version') return { current: '1.10.89' };
-  if (parts[0] === 'lock' && parts[1] === 'status') return { enabled: false, unlocked: true };
+  if (parts[0] === 'backups' || parts[0] === 'trash') {
+    return method === 'GET' ? [] : { success: true };
+  }
+  if (parts[0] === 'backup-folder') {
+    return { path: '', error: '' };
+  }
+  if (parts[0] === 'phone-access') {
+    return { enabled: false, hasPin: false, devices: [] };
+  }
+  if (parts[0] === 'lock') {
+    if (parts[1] === 'status') return { enabled: false, unlocked: true };
+    if (method === 'GET') {
+      return { enabled: false, locked: false, hasPin: false, length: 0, unsupported: true };
+    }
+    const err = new Error('App PIN lock is not supported in cloud (Supabase) mode.');
+    err.status = 501;
+    throw err;
+  }
 
   const companyId = await ensureActiveCompanyId();
   const userId = null;
@@ -306,7 +481,10 @@ export async function supabaseApiFetch(url, options = {}) {
           p_product_id: productId,
           p_after: currentMax,
         });
-        if (!repairError) return { success: true, id: productId, materialId: String(materialId) };
+        if (!repairError) {
+          invalidateCollectionCache('products', companyId);
+          return { success: true, id: productId, materialId: String(materialId) };
+        }
         if (!isMissingMaterialRpc(repairError)) throw new Error(repairError.message);
       }
       const target = (existing || []).find((row) => row.id === productId);
@@ -329,6 +507,7 @@ export async function supabaseApiFetch(url, options = {}) {
         throw new Error(upErr.message);
       }
       if (Array.isArray(updatedRows) && updatedRows.length > 0) {
+        invalidateCollectionCache('products', companyId);
         return { success: true, id: productId, materialId: String(nextVal) };
       }
     }
@@ -336,24 +515,25 @@ export async function supabaseApiFetch(url, options = {}) {
   }
 
   if (parts[0] === 'import' && method === 'POST') {
-    return importBackupIntoSupabase(supabase, companyId, userId, body, toRow);
+    const imported = await importBackupIntoSupabase(supabase, companyId, userId, body, toRow);
+    clearSupabaseDataCache();
+    return imported;
   }
 
   // Settings singletons: /profile, /local-prefs, /meta
   if (parts[0] === 'profile' || parts[0] === 'local-prefs' || parts[0] === 'meta') {
-    const { data: row, error } = await supabase
-      .from('app_settings')
-      .select('profile, meta, local_prefs')
-      .eq('company_id', companyId)
-      .maybeSingle();
-    if (error) throw new Error(error.message);
+    const needsCurrentRow = method === 'POST'
+      && (parts[0] === 'local-prefs' || (parts[0] === 'meta' && parts[2] !== 'increment'));
+    const row = needsCurrentRow ? await readAppSettingsRow(companyId) : await getAppSettingsRow(companyId);
 
     if (parts[0] === 'profile') {
       if (method === 'POST') {
+        const nextProfile = body || {};
         const { error: upErr } = await supabase
           .from('app_settings')
-          .upsert({ company_id: companyId, profile: body || {} }, { onConflict: 'company_id' });
+          .upsert({ company_id: companyId, profile: nextProfile }, { onConflict: 'company_id' });
         if (upErr) throw new Error(upErr.message);
+        updateCachedSettingsRow(companyId, (prev) => ({ ...(prev || {}), profile: nextProfile }));
         return { success: true };
       }
       return row?.profile || { businessName: '', gstin: '', address: '', state: '', country: 'India' };
@@ -361,21 +541,40 @@ export async function supabaseApiFetch(url, options = {}) {
 
     if (parts[0] === 'local-prefs') {
       if (method === 'POST') {
-        const next = { ...(row?.local_prefs || {}) };
+        const prevPrefs = row?.local_prefs || {};
+        const next = { ...prevPrefs };
+        let changed = false;
         if (body && (typeof body.set === 'object' || Array.isArray(body.remove))) {
           if (body.set && typeof body.set === 'object' && !Array.isArray(body.set)) {
-            Object.assign(next, body.set);
+            for (const [k, v] of Object.entries(body.set)) {
+              if (next[k] !== v) {
+                next[k] = v;
+                changed = true;
+              }
+            }
           }
           if (Array.isArray(body.remove)) {
-            for (const key of body.remove) delete next[key];
+            for (const key of body.remove) {
+              if (Object.prototype.hasOwnProperty.call(next, key)) {
+                delete next[key];
+                changed = true;
+              }
+            }
           }
         } else {
-          Object.assign(next, body || {});
+          for (const [k, v] of Object.entries(body || {})) {
+            if (next[k] !== v) {
+              next[k] = v;
+              changed = true;
+            }
+          }
         }
+        if (!changed) return { success: true };
         const { error: upErr } = await supabase
           .from('app_settings')
           .upsert({ company_id: companyId, local_prefs: next }, { onConflict: 'company_id' });
         if (upErr) throw new Error(upErr.message);
+        updateCachedSettingsRow(companyId, (prev) => ({ ...(prev || {}), local_prefs: next }));
         return { success: true };
       }
       return row?.local_prefs || {};
@@ -390,6 +589,7 @@ export async function supabaseApiFetch(url, options = {}) {
           .from('app_settings')
           .upsert({ company_id: companyId, meta: next }, { onConflict: 'company_id' });
         if (upErr) throw new Error(upErr.message);
+        updateCachedSettingsRow(companyId, (prev) => ({ ...(prev || {}), meta: next }));
         return { success: true };
       }
       return curMeta;
@@ -401,6 +601,10 @@ export async function supabaseApiFetch(url, options = {}) {
         p_key: key,
       });
       if (rpcErr) throw new Error(rpcErr.message);
+      updateCachedSettingsRow(companyId, (prev) => ({
+        ...(prev || {}),
+        meta: { ...(prev?.meta || {}), [key]: nextVal },
+      }));
       return { value: nextVal };
     }
     if (method === 'POST') {
@@ -409,6 +613,7 @@ export async function supabaseApiFetch(url, options = {}) {
         .from('app_settings')
         .upsert({ company_id: companyId, meta: next }, { onConflict: 'company_id' });
       if (upErr) throw new Error(upErr.message);
+      updateCachedSettingsRow(companyId, (prev) => ({ ...(prev || {}), meta: next }));
       return { success: true };
     }
     return { value: curMeta[key] ?? 0 };
@@ -451,6 +656,7 @@ export async function supabaseApiFetch(url, options = {}) {
     if (rows.length) {
       const { error: upErr } = await supabase.from('products').upsert(rows, { onConflict: 'company_id,id' });
       if (upErr) throw new Error(upErr.message);
+      invalidateCollectionCache('products', companyId);
     }
     return { success: true };
   }
@@ -459,14 +665,16 @@ export async function supabaseApiFetch(url, options = {}) {
   if (CORE_TABLES.has(col)) {
     const tbl = tableNameFor(col);
     if (method === 'GET') {
-      const { data, error } = await supabase
-        .from(tbl)
-        .select('data')
-        .eq('company_id', companyId)
-        .order('updated_at', { ascending: false });
-      if (error) throw new Error(error.message);
-      const list = (data || []).map((r) => r.data);
-      return col === 'vendors' ? list.map(sanitiseVendor) : list;
+      return fetchCollectionCached(col, companyId, async () => {
+        const { data, error } = await supabase
+          .from(tbl)
+          .select('data')
+          .eq('company_id', companyId)
+          .order('updated_at', { ascending: false });
+        if (error) throw new Error(error.message);
+        const list = (data || []).map((r) => r.data);
+        return col === 'vendors' ? list.map(sanitiseVendor) : list;
+      });
     }
     if (method === 'POST') {
       const item = { ...(body || {}) };
@@ -535,6 +743,7 @@ export async function supabaseApiFetch(url, options = {}) {
             if (autoAllocated && isDuplicateMaterialIdError(error)) continue;
             throw new Error(error.message);
           }
+          invalidateCollectionCache('products', companyId);
           return { success: true, id: row.id, materialId: row.data.materialId };
         }
         throw new Error('Could not save product due to concurrent Material ID updates; please retry');
@@ -564,6 +773,7 @@ export async function supabaseApiFetch(url, options = {}) {
       const row = toRow(col, item, companyId, userId);
       const { error } = await supabase.from(tbl).upsert(row, { onConflict: 'company_id,id' });
       if (error) throw new Error(error.message);
+      invalidateCollectionCache(col, companyId);
       if (col === 'vendors') return { success: true, id: row.id, vendor: sanitiseVendor(row.data) };
       if (col === 'products') return { success: true, id: row.id, materialId: row.data.materialId };
       return { success: true, id: row.id };
@@ -572,6 +782,7 @@ export async function supabaseApiFetch(url, options = {}) {
       const id = decodeURIComponent(parts[1]);
       const { error } = await supabase.from(tbl).delete().eq('company_id', companyId).eq('id', id);
       if (error) throw new Error(error.message);
+      invalidateCollectionCache(col, companyId);
       return { success: true };
     }
   }
@@ -579,13 +790,15 @@ export async function supabaseApiFetch(url, options = {}) {
   // Secondary collections in company_documents
   if (DOC_COLLECTIONS.has(col)) {
     if (method === 'GET') {
-      const { data, error } = await supabase
-        .from('company_documents')
-        .select('data')
-        .eq('company_id', companyId)
-        .eq('collection', col);
-      if (error) throw new Error(error.message);
-      return (data || []).map((r) => r.data);
+      return fetchCollectionCached(col, companyId, async () => {
+        const { data, error } = await supabase
+          .from('company_documents')
+          .select('data')
+          .eq('company_id', companyId)
+          .eq('collection', col);
+        if (error) throw new Error(error.message);
+        return (data || []).map((r) => r.data);
+      });
     }
     if (method === 'POST') {
       const item = { ...(body || {}) };
@@ -596,6 +809,7 @@ export async function supabaseApiFetch(url, options = {}) {
         { onConflict: 'company_id,collection,id' }
       );
       if (error) throw new Error(error.message);
+      invalidateCollectionCache(col, companyId);
       return { success: true, id };
     }
     if (method === 'DELETE' && parts[1]) {
@@ -607,26 +821,9 @@ export async function supabaseApiFetch(url, options = {}) {
         .eq('collection', col)
         .eq('id', id);
       if (error) throw new Error(error.message);
+      invalidateCollectionCache(col, companyId);
       return { success: true };
     }
-  }
-
-  if (parts[0] === 'backups' || parts[0] === 'trash') {
-    return method === 'GET' ? [] : { success: true };
-  }
-  if (parts[0] === 'backup-folder') {
-    return { path: '', error: '' };
-  }
-  if (parts[0] === 'phone-access') {
-    return { enabled: false, hasPin: false, devices: [] };
-  }
-  if (parts[0] === 'lock') {
-    if (method === 'GET') {
-      return { enabled: false, locked: false, hasPin: false, length: 0, unsupported: true };
-    }
-    const err = new Error('App PIN lock is not supported in cloud (Supabase) mode.');
-    err.status = 501;
-    throw err;
   }
 
   return {};
@@ -646,6 +843,14 @@ export function hasLocalBrowserData() {
 export async function migrateLocalStorageToSupabase() {
   if (!supabase) throw new Error('Supabase is not configured');
   const companyId = await ensureActiveCompanyId();
+  try {
+    return await migrateLocalStorageForCompany(companyId);
+  } finally {
+    clearSupabaseDataCache();
+  }
+}
+
+async function migrateLocalStorageForCompany(companyId) {
   const userId = null;
 
   const readLocal = (key, fallback) => {

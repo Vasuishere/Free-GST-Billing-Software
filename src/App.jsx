@@ -4,7 +4,7 @@ import { getAllProfilesWithHidden, getProfile, switchBusiness, getEnabledModules
 import { isModuleEnabled, localToday, DOCS_URL, trackedStock } from './utils';
 import { isLocalhostOrigin, isBrowserMode, enableBrowserMode, browserApiFetch } from './utils/browserApi';
 import { supabase, isSupabaseConfigured, isSupabaseMode, enableSupabaseMode } from './utils/supabaseClient';
-import { supabaseApiFetch, hasLocalBrowserData, migrateLocalStorageToSupabase } from './utils/supabaseApi';
+import { supabaseApiFetch, hasLocalBrowserData, migrateLocalStorageToSupabase, isSupabaseCollectionPendingOrCached, hasLoadedSupabaseCollection } from './utils/supabaseApi';
 import { orderedMenu } from './utils/businessTypes';
 import SidebarMenu, { NavDot } from './components/SidebarMenu';
 import MenuCustomise, { onOpenCustomiseMenu } from './components/MenuCustomise';
@@ -427,65 +427,122 @@ function App({ userEmail = '', onLogout = null } = {}) {
     profileRef.current = profile;
   }, [profile]);
   const profileKey = `${profile?.gstin || ''}|${profile?.businessName || ''}`;
+  const pendingSaveRefreshRef = useRef(false);
+  const lastViewNotifRef = useRef(currentView);
+
+  const computeNotifications = useCallback(async ({ cacheOnly = false, isCancelled = () => false } = {}) => {
+    try {
+      const supabaseMode = isSupabaseMode();
+      const readList = (col, fn, { allowCold = true } = {}) => {
+        if (!supabaseMode) return fn().catch(() => []);
+        const preserveOnCacheMiss = cacheOnly && (col === 'bills' || col === 'products');
+        if (isSupabaseCollectionPendingOrCached(col)) return fn().catch(() => (preserveOnCacheMiss ? null : []));
+        if (cacheOnly) return Promise.resolve(preserveOnCacheMiss ? null : []);
+        if (!allowCold && !hasLoadedSupabaseCollection(col)) return Promise.resolve([]);
+        return fn().catch(() => []);
+      };
+      const [bills, products, stockAlertCfg, templates] = await Promise.all([
+        readList('bills', getAllBills),
+        readList('products', getAllProducts),
+        getStockAlertSettings().catch(() => ({ enabled: true, threshold: 5 })),
+        readList('recurring', getAllRecurring, { allowCold: false }),
+      ]);
+      const batches = batchesOn()
+        ? {
+            purchases: await readList('purchases', getAllPurchases, { allowCold: false }),
+            debitNotes: await readList('debit-notes', getAllDebitNotes, { allowCold: false }),
+          }
+        : null;
+      // v1.10.88 - what the newer reminders need, read only for the kinds switched on.
+      const modules = getEnabledModules();
+      const want = (k) => reminderOn(k, getReminderSwitches(), modules);
+      const [purchases, clients, receipts, statements] = await Promise.all([
+        batches?.purchases || (want('tdsDeposit') || want('tdsReturn') ? readList('purchases', getAllPurchases, { allowCold: false }) : []),
+        want('creditLimit') ? readList('clients', getAllClients) : [],
+        want('creditLimit') ? readList('receipts', getAllReceipts) : [],
+        want('bankLines') && isModuleEnabled('cashBook', modules) ? readList('bank-statements', getAllBankStatements, { allowCold: false }) : [],
+      ]);
+      if (isCancelled()) return;
+      // Local dates: toISOString() is UTC (yesterday in India until 05:30),
+      // while the server stamps lastRecurringAutoFire with its local date.
+      const today = localToday();
+      const prof = profileRef.current;
+      const availableBills = bills || [];
+      const availableProducts = products || [];
+      const { overdue, dueSoon, lowStock, filings, recurringDue, expiring, expired } = findAttention({
+        bills: availableBills, products: availableProducts, stockCfg: stockAlertCfg, templates, profile: prof, filed: readFiledMarks(prof), batches,
+      });
+      // Recurring auto-fire breadcrumb — set by server.js processDueRecurring().
+      // Only "fresh" (today's) auto-fires count as a notification; older ones
+      // would otherwise stay sticky forever.
+      let autoFire = null;
+      try {
+        let j = null;
+        if (supabaseMode) {
+          if (!cacheOnly) j = await supabaseApiFetch('/api/meta/lastRecurringAutoFire');
+        } else if (!isBrowserMode()) {
+          const r = await fetch('/api/meta/lastRecurringAutoFire');
+          if (r.ok) j = await r.json();
+        }
+        if (j?.value && j.value.date === today && j.value.count > 0) autoFire = j.value;
+      } catch { /* fine */ }
+      // v1.10.88 - no backup copy off this computer for 7 days.
+      // (v1.10.88 - unless switched off in Settings -> Features -> Reminders.)
+      const backup = want('backup') ? backupReminder(readBackupCopy(today), today) : null;
+      const more = findReminders({ bills: availableBills, templates, clients, receipts, purchases, statements, modules, profile: prof });
+      if (isCancelled()) return;
+      setNotifications((previous) => ({
+        overdue: bills === null ? previous.overdue : overdue,
+        dueSoon: bills === null ? previous.dueSoon : dueSoon,
+        lowStock: products === null ? previous.lowStock : lowStock,
+        filings, autoFire, recurringDue, expiring, expired,
+        expiryDays: Number(stockAlertCfg?.expiryDays ?? 90), backup, ...more,
+      }));
+    } catch { /* offline / server down — leave previous counts */ }
+  }, []);
+
   useEffect(() => {
+    if (isSupabaseMode() && !profile) return undefined;
     let cancelled = false;
     let saveTimer = null;
-    const compute = async () => {
-      try {
-        const [bills, products, stockAlertCfg, templates] = await Promise.all([
-          getAllBills().catch(() => []),
-          getAllProducts().catch(() => []),
-          getStockAlertSettings().catch(() => ({ enabled: true, threshold: 5 })),
-          getAllRecurring().catch(() => []),
-        ]);
-        const batches = batchesOn()
-          ? { purchases: await getAllPurchases().catch(() => []), debitNotes: await getAllDebitNotes().catch(() => []) } : null;
-        // v1.10.88 - what the newer reminders need, read only for the kinds switched on.
-        const modules = getEnabledModules();
-        const want = (k) => reminderOn(k, getReminderSwitches(), modules);
-        const [purchases, clients, receipts, statements] = await Promise.all([
-          batches?.purchases || (want('tdsDeposit') || want('tdsReturn') ? getAllPurchases().catch(() => []) : []),
-          want('creditLimit') ? getAllClients().catch(() => []) : [],
-          want('creditLimit') ? getAllReceipts().catch(() => []) : [],
-          want('bankLines') && isModuleEnabled('cashBook', modules) ? getAllBankStatements().catch(() => []) : [],
-        ]);
-        if (cancelled) return;
-        // Local dates: toISOString() is UTC (yesterday in India until 05:30),
-        // while the server stamps lastRecurringAutoFire with its local date.
-        const today = localToday();
-        const prof = profileRef.current;
-        const { overdue, dueSoon, lowStock, filings, recurringDue, expiring, expired } = findAttention({
-          bills, products, stockCfg: stockAlertCfg, templates, profile: prof, filed: readFiledMarks(prof), batches,
-        });
-        // Recurring auto-fire breadcrumb — set by server.js processDueRecurring().
-        // Only "fresh" (today's) auto-fires count as a notification; older ones
-        // would otherwise stay sticky forever.
-        let autoFire = null;
-        try {
-          let j = null;
-          if (isSupabaseMode()) {
-            j = await supabaseApiFetch('/api/meta/lastRecurringAutoFire');
-          } else if (!isBrowserMode()) {
-            const r = await fetch('/api/meta/lastRecurringAutoFire');
-            if (r.ok) j = await r.json();
-          }
-          if (j?.value && j.value.date === today && j.value.count > 0) autoFire = j.value;
-        } catch { /* fine */ }
-        // v1.10.88 - no backup copy off this computer for 7 days.
-        // (v1.10.88 - unless switched off in Settings -> Features -> Reminders.)
-        const backup = want('backup') ? backupReminder(readBackupCopy(today), today) : null;
-        const more = findReminders({ bills, templates, clients, receipts, purchases, statements, modules, profile: prof });
-        setNotifications({ overdue, dueSoon, lowStock, filings, autoFire, recurringDue, expiring, expired, expiryDays: Number(stockAlertCfg?.expiryDays ?? 90), backup, ...more });
-      } catch { /* offline / server down — leave previous counts */ }
-    };
-    compute();
-    const interval = setInterval(compute, 10 * 60 * 1000);
+    computeNotifications({ isCancelled: () => cancelled });
+    const interval = setInterval(() => computeNotifications({ isCancelled: () => cancelled }), 10 * 60 * 1000);
     // Not while an invoice is open: its auto-save would redraw the app
     // between keystrokes. Leaving the editor looks again anyway.
-    const onSaved = () => { if (currentView === 'new') return; clearTimeout(saveTimer); saveTimer = setTimeout(compute, 1500); };
+    const onSaved = () => {
+      if (currentViewRef.current === 'new') {
+        pendingSaveRefreshRef.current = true;
+        return;
+      }
+      pendingSaveRefreshRef.current = false;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => computeNotifications({ isCancelled: () => cancelled }), 1500);
+    };
     window.addEventListener(DATA_SAVED_EVENT, onSaved);
     return () => { cancelled = true; clearInterval(interval); clearTimeout(saveTimer); window.removeEventListener(DATA_SAVED_EVENT, onSaved); };
-  }, [currentView, profileKey]); // recompute on view change so the bell stays fresh after the user records a payment
+  }, [profileKey, computeNotifications]);
+
+  useEffect(() => {
+    if (lastViewNotifRef.current === currentView) return undefined;
+    lastViewNotifRef.current = currentView;
+    if (isSupabaseMode() && !profile) return undefined;
+    let cancelled = false;
+    if (!isSupabaseMode()) {
+      computeNotifications({ isCancelled: () => cancelled });
+      return () => { cancelled = true; };
+    }
+    if (pendingSaveRefreshRef.current && currentView !== 'new') {
+      pendingSaveRefreshRef.current = false;
+      computeNotifications({ isCancelled: () => cancelled });
+      return () => { cancelled = true; };
+    }
+    // Recompute from cached or in-flight collections after the new view mounts
+    // without sending redundant database queries on page navigation.
+    const t = setTimeout(() => {
+      computeNotifications({ cacheOnly: true, isCancelled: () => cancelled });
+    }, 300);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [currentView, profileKey, computeNotifications]);
 
   // ---- Keyboard shortcuts + command palette ----
   // Ctrl+K opens a Spotlight-style command palette; Ctrl+N starts a new

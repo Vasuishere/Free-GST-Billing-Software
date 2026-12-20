@@ -35,7 +35,11 @@ const logApiProblem = (options, url, status, message) => {
 
 async function apiFetch(url, options = {}) {
   if (isSupabaseMode()) {
-    return supabaseApiFetch(url, options);
+    const res = await supabaseApiFetch(url, options);
+    if (options.method && options.method !== 'GET' && DATA_SAVED_PATHS.test(url) && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(DATA_SAVED_EVENT));
+    }
+    return res;
   }
   if (isBrowserMode()) {
     return browserApiFetch(url, options);

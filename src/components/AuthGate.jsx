@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Lock, Mail, Eye, EyeOff, LogIn, RefreshCw, AlertTriangle } from 'lucide-react';
 import { runBeforeLogoutGuards } from '../utils/authGuards';
+import { clearSupabaseSessionCache } from '../utils/supabaseApi';
 
 const AUTH_SYNC_CHANNEL = 'fgsb_auth_sync';
 const AUTH_SYNC_STORAGE_KEY = 'fgsb_auth_sync_event';
@@ -144,6 +145,7 @@ export default function AuthGate({ children }) {
   authStatusRef.current = auth.status;
 
   const leaveToLogin = useCallback(() => {
+    clearSupabaseSessionCache();
     try {
       sessionStorage.removeItem('gst_currentView');
       sessionStorage.removeItem('gst_editingBill');
