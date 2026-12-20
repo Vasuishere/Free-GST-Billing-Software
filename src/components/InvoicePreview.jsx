@@ -75,7 +75,8 @@ const InvoicePreview = React.forwardRef(({ profile: profileProp, client, details
   // Settings after the invoice was made no longer rewrites the invoice's
   // displayed bank. Old invoices without the snapshot (pre-v1.10.18) fall
   // through to the live profile lookup — legacy behaviour preserved.
-  const account = options.paymentAccountSnapshot || getAccountById(profile, options.selectedAccountId);
+  const liveAccount = getAccountById(profile, options.selectedAccountId);
+  const account = options.paymentAccountSnapshot || liveAccount;
   const showAccountLabel = options.showAccountLabel === true;
 
   // Options with defaults. Each toggle defaults to ON so old invoices keep rendering as
@@ -246,8 +247,9 @@ const InvoicePreview = React.forwardRef(({ profile: profileProp, client, details
 
   // Generate UPI QR code. The VPA now comes from the selected payment account
   // (so switching account swaps both bank block + QR), with fallback to the
-  // legacy flat profile.upiId for invoices that pre-date multi-account support.
-  const upiId = account?.upiId || profile?.upiId || '';
+  // live profile account and legacy flat profile.upiId for saved invoices or
+  // businesses that configured UPI ID directly in Settings.
+  const upiId = account?.upiId || liveAccount?.upiId || profile?.upiId || '';
   // The QR asks for what the client actually pays: the total less any TDS
   // they deduct (Net Receivable), not the full total.
   const upiAmount = Number(totals.netReceivable ?? totals.total) || 0;
@@ -256,11 +258,12 @@ const InvoicePreview = React.forwardRef(({ profile: profileProp, client, details
       setQrDataUrl('');
       return;
     }
-    const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(profile?.businessName || '')}&am=${upiAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Payment for ${details?.invoiceNumber || 'Invoice'}`)}`;
+    const docWord = invoiceType === 'proforma' ? 'Proforma Invoice' : 'Invoice';
+    const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(profile?.businessName || '')}&am=${upiAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Payment for ${details?.invoiceNumber || docWord}`)}`;
     QRCode.toDataURL(upiUrl, { width: 120, margin: 1, errorCorrectionLevel: 'M' })
       .then(setQrDataUrl)
       .catch(() => setQrDataUrl(''));
-  }, [showUPI, upiId, profile?.businessName, upiAmount, details?.invoiceNumber, currencySymbol]);
+  }, [showUPI, upiId, profile?.businessName, upiAmount, details?.invoiceNumber, currencySymbol, invoiceType]);
 
   // v1.10.83 (#111) - an invoice with an IRN prints the IRN, Ack No, Ack Date
   // and a QR code of the portal's Signed QR Code: that is what makes the
@@ -1093,7 +1096,7 @@ const InvoicePreview = React.forwardRef(({ profile: profileProp, client, details
              rolls silently dropped it. Now: always render when enabled;
              on 58mm the QR is smaller (auto via qrSizePx below) to fit
              the 48mm printable width. */}
-        {opt('showUPI') && qrDataUrl && (() => {
+        {showUPI && qrDataUrl && (() => {
           // v1.10.36 — Reverted to the pre-v1.10.33 QR sizing.
           // Reported (Hinglish): "qr small ho gaya hai ... phele jaisa
           // kar dijiye just custom me problem tha". The 50%-of-width

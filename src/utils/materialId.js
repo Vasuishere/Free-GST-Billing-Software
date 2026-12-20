@@ -13,5 +13,6 @@ export const materialIdNumber = (value) => (isMaterialId(value) ? Number(value) 
 export function findProductByMaterialId(products, value) {
   const key = String(value || '').trim().toLowerCase();
   if (!isMaterialId(key)) return null;
-  return (products || []).find((product) => materialIdForProduct(product).toLowerCase() === key) || null;
+  const matches = (products || []).filter((product) => materialIdForProduct(product).toLowerCase() === key);
+  return matches.length === 1 ? matches[0] : null;
 }

@@ -217,8 +217,12 @@ export const compareInquiryVendors = (inquiry) => {
 };
 
 export const poLinesFromInquiry = (inquiry, products, preferredVendorName = null) => {
+  const productList = Array.isArray(products) ? products : [];
+  const productsById = new Map(
+    productList.filter((product) => product?.id).map((product) => [product.id, product])
+  );
   const productsByName = new Map(
-    (Array.isArray(products) ? products : [])
+    productList
       .filter((product) => String(product?.name || '').trim())
       .map((product) => [String(product.name).trim().toLowerCase(), product])
   );
@@ -233,7 +237,8 @@ export const poLinesFromInquiry = (inquiry, products, preferredVendorName = null
   const items = (Array.isArray(inquiry?.items) ? inquiry.items : [])
     .filter((item) => item && typeof item === 'object' && String(item.itemName || '').trim())
     .map((item) => {
-      const product = productsByName.get(String(item.itemName).trim().toLowerCase());
+      const product = (item.productId && productsById.get(item.productId))
+        || productsByName.get(String(item.itemName).trim().toLowerCase());
       const vendorQuote = chosenVendor?.quoteByItem?.[item.id] || null;
       const lowestQuote = comparison.perItemLowest[item.id] || null;
       const quote = vendorQuote || lowestQuote;
@@ -245,10 +250,12 @@ export const poLinesFromInquiry = (inquiry, products, preferredVendorName = null
         ? quote.gstPercent
         : (Number(product?.taxPercent) || 0);
       const unit = effectiveUnitOf(item) || product?.unit || 'Nos';
+      const itemHsn = item.hsn != null && String(item.hsn).trim() !== '' ? String(item.hsn) : '';
+      const prodHsn = product?.hsn != null && String(product.hsn).trim() !== '' ? String(product.hsn) : '';
 
       return {
         name: String(item.itemName).trim(),
-        hsn: product?.hsn || '',
+        hsn: itemHsn || prodHsn || '',
         quantity: Number(item.quantity) || 1,
         unit,
         rate,

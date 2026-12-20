@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   ClipboardList,
   Plus,
@@ -15,8 +15,10 @@ import {
   Pencil,
   Mail,
   FileText,
+  Download,
+  Upload,
 } from 'lucide-react';
-import { getAllInquiries, deleteInquiry, saveInquiry } from '../store';
+import { getAllInquiries, deleteInquiry, saveInquiry, incrementInquiryCounter } from '../store';
 import { toast } from './Toast';
 import { confirmAction } from './ConfirmModal';
 import PageHeader from './PageHeader';
@@ -28,8 +30,10 @@ import {
   upsertVendorQuote,
   calculateVendorQuoteTotals,
   lowestVendorRateForItem,
+  formatRequisitionNumber,
 } from '../utils/inquiries';
 import { formatCurrency } from '../utils';
+import { buildInquiryTemplateXlsx, parseInquiryXlsx } from '../utils/inquiryExcel';
 
 export default function InquiriesDashboard({ onNewInquiry, onCreateQuotation }) {
   const [inquiries, setInquiries] = useState([]);
@@ -43,6 +47,64 @@ export default function InquiriesDashboard({ onNewInquiry, onCreateQuotation }) 
   const [sendingInquiryFor, setSendingInquiryFor] = useState(null);
   const [pricingFor, setPricingFor] = useState(null);
   const [editingVendorQuote, setEditingVendorQuote] = useState(null);
+  const [importingExcel, setImportingExcel] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const handleDownloadTemplate = () => {
+    try {
+      const bytes = buildInquiryTemplateXlsx();
+      const blob = new Blob([bytes], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'bulk-inquiry-template.xlsx';
+      a.click();
+      URL.revokeObjectURL(url);
+      toast('Excel template downloaded (bulk-inquiry-template.xlsx)', 'success');
+    } catch (err) {
+      toast(err?.message || 'Could not generate Excel template', 'error');
+    }
+  };
+
+  const handleImportExcel = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setImportingExcel(true);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // Validate rows before consuming a requisition number from the counter.
+      const precheck = parseInquiryXlsx(bytes);
+      if (!precheck.inquiries.length) {
+        toast(precheck.errors[0] || 'No valid inquiry rows found in Excel file.', 'error', 7000);
+        return;
+      }
+      const counter = await incrementInquiryCounter();
+      const requisitionNumber = formatRequisitionNumber(counter?.value);
+      const { inquiries: parsed, itemCount, errors } = parseInquiryXlsx(bytes, {
+        fallbackRequisitionNumber: requisitionNumber,
+      });
+      const savedList = [];
+      for (const inq of parsed) {
+        const saved = await saveInquiry(inq);
+        savedList.push(saved || inq);
+      }
+      setInquiries((prev) =>
+        [...savedList, ...prev].sort((a, b) =>
+          String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || ''))
+        )
+      );
+      if (savedList[0]?.id) setExpandedId(savedList[0].id);
+      const summary = `Imported ${requisitionNumber} (${itemCount} item${itemCount === 1 ? '' : 's'}).`;
+      toast(errors.length ? `${summary} ${errors.length} row(s) skipped.` : summary, errors.length ? 'warning' : 'success', 7000);
+    } catch (err) {
+      toast(err?.message || 'Failed to import Excel file', 'error', 7000);
+    } finally {
+      setImportingExcel(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -168,10 +230,10 @@ export default function InquiriesDashboard({ onNewInquiry, onCreateQuotation }) 
   return (
     <div style={{ width: '100%', paddingBottom: '2.5rem' }}>
       <PageHeader
-        icon={ClipboardList}
         title="Material Inquiries"
         subtitle="Record every material inquiry and track Item Requisition Numbers across devices."
-        actions={
+        meta={`${stats.totalInquiries} inquir${stats.totalInquiries === 1 ? 'y' : 'ies'}`}
+        primary={
           <button type="button" className="btn btn-primary" onClick={onNewInquiry}>
             <Plus size={16} /> Add New Enquiry
           </button>
@@ -247,6 +309,33 @@ export default function InquiriesDashboard({ onNewInquiry, onCreateQuotation }) 
             <X size={14} /> Clear
           </button>
         )}
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', marginLeft: 'auto' }}>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx"
+            onChange={handleImportExcel}
+            style={{ display: 'none' }}
+            aria-label="Import bulk inquiry Excel file"
+          />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleDownloadTemplate}
+            title="Download the Excel (.xlsx) template for bulk inquiries"
+          >
+            <Download size={15} /> Template (.xlsx)
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={importingExcel}
+            title="Import bulk inquiry items from an Excel (.xlsx) file"
+          >
+            <Upload size={15} /> {importingExcel ? 'Importing…' : 'Import (.xlsx)'}
+          </button>
+        </div>
       </div>
 
       {/* Inquiries Table */}

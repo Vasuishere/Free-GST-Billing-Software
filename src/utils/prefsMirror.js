@@ -46,10 +46,15 @@ export const isMirrored = (key) => MIRRORED.test(String(key));
 
 // Missing keys come back from the data folder; keys the browser has win.
 // Returns true only when the data-folder copy was read.
+// Keys restored from Supabase so startMirroring() only seeds missing keys
+// rather than overwriting cloud values with stale localStorage data.
+const remoteKeys = new Set();
+
 export async function restorePrefs() {
   try {
     let value;
-    if (isSupabaseMode()) {
+    const cloud = isSupabaseMode();
+    if (cloud) {
       let timer;
       try {
         value = await Promise.race([
@@ -76,10 +81,18 @@ export async function restorePrefs() {
     const hasOwn = mine !== null || BIZ_PREFS.some((k) => localStorage.getItem(k) !== null);
     const other = !!theirs && hasOwn && mine !== theirs;
     const own = !!theirs && hasCopy(value, theirs); // that business's copy is surer than the plain key
+    const behind = !!localStorage.getItem(BEHIND);
+    remoteKeys.clear();
     for (const [k, plain] of Object.entries(value || {})) {
       const v = own && BIZ.has(k) ? value[copyKey(k, theirs)] : plain;
       if (other && (k === BIZ_MARK || BIZ.has(k))) continue;
-      if (isMirrored(k) && typeof v === 'string' && localStorage.getItem(k) === null) localStorage.setItem(k, v);
+      if (isMirrored(k) && typeof v === 'string') {
+        if (behind && BIZ.has(k) && localStorage.getItem(k) !== null) continue;
+        remoteKeys.add(k);
+        // In Supabase cloud mode, the database is the source of truth across
+        // devices so updates from other devices always take effect here.
+        if (cloud || localStorage.getItem(k) === null) localStorage.setItem(k, v);
+      }
     }
     return true;
   } catch {
@@ -148,11 +161,13 @@ export function startMirroring(restored) {
     proto.setItem = function setItem(k, v) { set.call(this, k, v); if (this === window.localStorage && isMirrored(k)) changed(String(k), String(v)); };
     proto.removeItem = function removeItem(k) { remove.call(this, k); if (this === window.localStorage && isMirrored(k)) changed(String(k), null); };
     mirroring = true;
-    // Seed the data-folder copy with what this browser has now (after the
-    // restore it holds everything the copy had, plus its own newer values).
+    // Seed the copy with keys missing remotely. In cloud mode, never blindly
+    // re-upload keys already present in Supabase so a stale device cannot
+    // overwrite newer settings saved from another device.
+    const cloud = isSupabaseMode();
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (isMirrored(k)) touch(k);
+      if (isMirrored(k) && (!cloud || !remoteKeys.has(k))) touch(k);
     }
     if (localStorage.getItem(BEHIND)) {
       BIZ_PREFS.forEach((k) => changed(k, localStorage.getItem(k)));

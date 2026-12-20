@@ -203,6 +203,14 @@ console.log('\n[review 6] Products found by id, and lines with no product');
   ];
   eq(findLineProduct(sameNameProducts, { productId: 'p_two', name: 'Duplicate name' })?.id, 'p_two',
     'An explicit productId wins when product names are duplicated');
+  const dupMaterialProducts = [
+    { id: 'p_m1', name: 'Wire A', materialId: '100099' },
+    { id: 'p_m2', name: 'Wire B', materialId: '100099' },
+  ];
+  eq(findProductByMaterialId(dupMaterialProducts, '100099'), null,
+    'Duplicate Material IDs are rejected as ambiguous instead of picking the first product');
+  eq(findLineProduct(dupMaterialProducts, { name: '100099' }), null,
+    'Ambiguous Material IDs do not match in findLineProduct');
   const withId = { ...bill, items: [{ ...bill.items[0], productId: 'p_x', name: 'Copier paper' }] };
   const dn = dnOf(withId, { 0: 2 });
   eq(dn.items[0].productId, 'p_x', 'The bill line\'s productId is kept');

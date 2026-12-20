@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { Plus, Save, X } from 'lucide-react';
+import { useState, useRef } from 'react';
+import { Plus, Save, X, Download, Upload } from 'lucide-react';
+import { toast } from './Toast';
+import { buildVendorPriceTemplateXlsx, parseVendorPriceXlsx } from '../utils/vendorPriceExcel';
 
 const errorStyle = {
   color: '#dc2626',
@@ -29,6 +31,63 @@ export default function AddVendorPricesModal({ inquiry, initialQuote, onSave, on
   const [loadedVendorName, setLoadedVendorName] = useState(() => initialQuote?.vendorName || '');
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const handleDownloadTemplate = () => {
+    try {
+      const bytes = buildVendorPriceTemplateXlsx(inquiry, { vendorName: vendorName.trim(), prices });
+      const blob = new Blob([bytes], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `vendor-prices-${String(inquiry.requisitionNumber || 'inquiry').replace(/[^\w-]+/g, '-')}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast('Vendor price template downloaded', 'success');
+    } catch (err) {
+      toast(err?.message || 'Could not generate template', 'error');
+    }
+  };
+
+  const handleImportExcel = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setImporting(true);
+    setErrors({});
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const { quotes, matchedCount, errors: rowErrors } = parseVendorPriceXlsx(bytes, inquiry, {
+        fallbackVendorName: vendorName.trim(),
+      });
+      if (!quotes.length) {
+        const msg = rowErrors[0] || 'No valid vendor rates found in the Excel file.';
+        setErrors({ prices: msg });
+        toast(msg, 'error', 7000);
+        return;
+      }
+      setSaving(true);
+      let savedAny = false;
+      for (const q of quotes) {
+        const ok = await onSave({ vendorName: q.vendorName, items: q.items });
+        if (ok) savedAny = true;
+      }
+      if (rowErrors.length) {
+        toast(`Saved ${matchedCount} item rate(s). ${rowErrors.length} row(s) skipped: ${rowErrors[0]}`, 'warning', 7000);
+      }
+      if (savedAny) onClose();
+    } catch (err) {
+      const msg = err?.message || 'Failed to import vendor prices';
+      setErrors({ prices: msg });
+      toast(msg, 'error', 7000);
+    } finally {
+      setSaving(false);
+      setImporting(false);
+    }
+  };
 
   const updateVendorName = (value) => {
     setVendorName(value);
@@ -157,6 +216,28 @@ export default function AddVendorPricesModal({ inquiry, initialQuote, onSave, on
           <button type="button" className="icon-btn" onClick={onClose} disabled={saving} aria-label="Close">
             <X size={18} />
           </button>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', padding: '0.65rem 0.75rem', marginBottom: '1rem', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--bg-secondary)' }}>
+          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            Bulk upload vendor name, price, discount &amp; GST % using Excel (.xlsx)
+          </span>
+          <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xlsx"
+              onChange={handleImportExcel}
+              style={{ display: 'none' }}
+              aria-label="Import vendor prices Excel file"
+            />
+            <button type="button" className="btn btn-secondary" onClick={handleDownloadTemplate} disabled={saving || importing} style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem' }}>
+              <Download size={14} /> Template (.xlsx)
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => fileInputRef.current?.click()} disabled={saving || importing} style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem' }}>
+              <Upload size={14} /> {importing ? 'Importing…' : 'Import (.xlsx)'}
+            </button>
+          </div>
         </div>
 
         <div style={{ marginBottom: '1rem' }}>

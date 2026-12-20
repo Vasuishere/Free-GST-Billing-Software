@@ -42,6 +42,7 @@ import { findProductByMaterialId, materialIdForProduct } from '../utils/material
 import { hasAltUnit, lineInUnit } from '../utils/stock';
 import { lineFactor } from '../utils';
 import { suggestGstRate, autoFillRate, rateText } from '../utils/hsnRates';
+import { verifyGstinRemote, normalizeGstinInput, isCheckableIndianGstin } from '../utils/gstinVerify';
 import HelpButton from './HelpButton';
 import ComboInput from './ComboInput';
 import { getClientCredit, planCreditApplication } from '../utils/clientCredit';
@@ -1945,12 +1946,67 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
   // or internet. The state decides place of supply: get it wrong and the
   // invoice charges CGST + SGST where it owes IGST, or the other way round.
   const [gstinHint, setGstinHint] = useState(null);
+  const [verifyingClientGstin, setVerifyingClientGstin] = useState(false);
+  const clientGstinRunRef = useRef(0);
+  const verifiedClientGstinRef = useRef('');
+  const autoFilledClientNameRef = useRef('');
   // v1.10.86 - "More client details" (address, state, GSTIN, ship-to) is folded.
   const [clientMoreOpen, setClientMoreOpen] = useState(false);
   // v1.10.86 - the cards of this screen: their order and which are closed (InvoiceCards.jsx).
   const cards = useInvoiceCards();
+
+  const runVerifyClientGstin = async (explicitGstin = null, { auto = false } = {}) => {
+    const country = client.country || profile?.country || 'India';
+    if (country !== 'India' || readOnlyDoc) return;
+    const gstin = normalizeGstinInput(explicitGstin ?? client.gstin);
+    if (auto && verifiedClientGstinRef.current === gstin) return;
+    if (!gstin) return;
+
+    const run = ++clientGstinRunRef.current;
+    verifiedClientGstinRef.current = gstin;
+    setVerifyingClientGstin(true);
+    setGstinHint(null);
+
+    const res = await verifyGstinRemote(gstin);
+    if (run !== clientGstinRunRef.current) return;
+    setVerifyingClientGstin(false);
+
+    if (!res.ok) {
+      if (res.transient) verifiedClientGstinRef.current = '';
+      setGstinHint({ tone: 'warn', message: res.message });
+      return;
+    }
+
+    const f = res.fields;
+    let applied = false;
+    setClient((prev) => {
+      if (normalizeGstinInput(prev.gstin) !== gstin) return prev;
+      applied = true;
+      const canFillName = !prev.name?.trim() || prev.name.trim() === autoFilledClientNameRef.current;
+      const nextName = canFillName && f.name ? f.name : prev.name;
+      if (canFillName && f.name) autoFilledClientNameRef.current = f.name;
+      return {
+        ...prev,
+        gstin,
+        name: nextName,
+        address: f.address || prev.address || '',
+        city: f.city || prev.city || '',
+        pin: f.pin || prev.pin || '',
+        state: f.state || prev.state || '',
+        pan: f.pan || prev.pan || '',
+      };
+    });
+    if (!applied) return;
+    setGstinHint({
+      tone: res.status === 'Active' ? 'ok' : 'warn',
+      message: res.message,
+    });
+  };
+
   const handleClientGstinBlur = () => {
-    const decoded = decodeGstin(client.gstin);
+    const country = client.country || profile?.country || 'India';
+    const gstin = normalizeGstinInput(client.gstin);
+    const decoded = decodeGstin(gstin);
     if (!decoded) { setGstinHint(null); return; }
     if (!decoded.checksumOk) {
       setGstinHint({ tone: 'warn', message: 'This GSTIN fails its own checksum — check for a typo.' });
@@ -1958,12 +2014,15 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
     }
     if (!decoded.state) { setGstinHint(null); return; }
     if (!client.state?.trim()) {
-      setClient(prev => ({ ...prev, state: decoded.state }));
+      setClient(prev => ({ ...prev, state: decoded.state, pan: prev.pan || decoded.pan || '' }));
       setGstinHint({ tone: 'ok', message: `Registered in ${decoded.state} — state filled in.` });
     } else if (client.state.trim().toLowerCase() !== decoded.state.toLowerCase()) {
       setGstinHint({ tone: 'warn', message: `This GSTIN is registered in ${decoded.state}, but the state says ${client.state}.` });
     } else {
       setGstinHint({ tone: 'ok', message: `Registered in ${decoded.state}.` });
+    }
+    if (country === 'India' && !readOnlyDoc && isCheckableIndianGstin(gstin) && verifiedClientGstinRef.current !== gstin && !verifyingClientGstin) {
+      runVerifyClientGstin(gstin, { auto: true });
     }
   };
 
@@ -2644,6 +2703,11 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
         shippingState: '',
       }));
     }
+    clientGstinRunRef.current += 1;
+    verifiedClientGstinRef.current = normalizeGstinInput(cli.gstin);
+    autoFilledClientNameRef.current = '';
+    setVerifyingClientGstin(false);
+    setGstinHint(null);
     setSelectedClientId(cli.id);
     setShowClientSuggestions(false);
     applyCreditDays(cli);
@@ -5437,13 +5501,43 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
                 </div>
                 {invoiceOptions.showGSTIN && (() => {
                   const cc = getCountryConfig(client.country || profile?.country);
+                  const isIndiaClient = (client.country || profile?.country || 'India') === 'India';
                   return (
                     <div className="form-group">
                       <label className="form-label">{cc.taxIdLabel}</label>
-                      <input type="text" className="form-input" value={client.gstin}
-                        // v1.10.74 - drop the old hint on edit; it is re-checked on blur.
-                        onChange={(e) => { setClient({ ...client, gstin: e.target.value.toUpperCase() }); setGstinHint(null); }}
-                        onBlur={handleClientGstinBlur} placeholder="Optional" maxLength={20} />
+                      <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                        <input type="text" className="form-input" style={{ minWidth: 0, flex: 1 }} value={client.gstin}
+                          // v1.10.74 - drop the old hint on edit; it is re-checked on blur.
+                          onChange={(e) => {
+                            const next = e.target.value.toUpperCase();
+                            clientGstinRunRef.current += 1;
+                            setVerifyingClientGstin(false);
+                            setClient({ ...client, gstin: next });
+                            setGstinHint(null);
+                            const norm = normalizeGstinInput(next);
+                            if (isIndiaClient && !readOnlyDoc && norm.length === 15) {
+                              const decoded = decodeGstin(norm);
+                              if (decoded && !decoded.checksumOk) {
+                                setGstinHint({ tone: 'warn', message: 'This GSTIN fails its own checksum — check for a typo.' });
+                              } else if (isCheckableIndianGstin(norm) && verifiedClientGstinRef.current !== norm) {
+                                runVerifyClientGstin(norm, { auto: true });
+                              }
+                            }
+                          }}
+                          onBlur={handleClientGstinBlur} placeholder="Optional" maxLength={20} />
+                        {isIndiaClient && !readOnlyDoc && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => runVerifyClientGstin()}
+                            disabled={verifyingClientGstin || !String(client.gstin || '').trim()}
+                            title="Verify GSTIN and auto-fill client name, address, city, PIN & state"
+                            style={{ whiteSpace: 'nowrap', padding: '0.45rem 0.65rem', fontSize: '0.75rem' }}
+                          >
+                            {verifyingClientGstin ? 'Checking…' : 'Verify'}
+                          </button>
+                        )}
+                      </div>
                       {gstinHint && (
                         <small style={{ color: gstinHint.tone === 'warn' ? '#d97706' : '#16a34a', fontSize: '0.7rem', display: 'block', marginTop: '0.2rem' }}>
                           {gstinHint.tone === 'warn' ? '⚠' : '✓'} {gstinHint.message}

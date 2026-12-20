@@ -6,7 +6,7 @@
 // v1.10.88 (#238) - an opening balance (what you owed them, or they owed you,
 // when you started), paid off with "Pay opening balance" on the row: a
 // payment on no bill, kept on the supplier (utils/purchasePayments.js).
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { Users, Plus, Edit3, Trash2, Save, IndianRupee, X } from 'lucide-react';
 import HelpButton from './HelpButton';
 import AccountPicker from './AccountPicker';
@@ -17,12 +17,34 @@ import { INDIAN_STATES, decodeGstin, formatCurrency, localToday } from '../utils
 import { PURCHASE_PAYMENT_MODES, purchasePaymentModeName, newPurchasePaymentId, supplierOpeningOf, supplierOpeningDue, supplierOpeningFields, validateSupplierOpening } from '../utils/purchasePayments';
 
 const fyStart = () => supplierOpeningFields({ openingBalance: 1 }, localToday()).openingBalanceDate;
-const EMPTY = { name: '', gstin: '', address: '', phone: '', email: '', state: '', drugLicence: '', paymentTermsDays: '', openingBalance: '', openingBalanceType: 'payable' };
-const blankForm = (s = {}) => ({ ...EMPTY, ...s, openingBalanceDate: s.openingBalanceDate || fyStart(), openingBalanceType: s.openingBalanceType || 'payable' });
+const EMPTY = {
+  name: '', legalName: '', gstin: '', pan: '', msmeNumber: '', cin: '',
+  address: '', city: '', pin: '', state: '', phone: '', email: '',
+  drugLicence: '', isSEZ: false, isComposition: false,
+  paymentTermsDays: '', openingBalance: '', openingBalanceType: 'payable',
+  bankDetails: {
+    accountHolderName: '', bankName: '', branchName: '', accountNumber: '', ifsc: '', upiId: '',
+  },
+};
+const blankForm = (s = {}) => {
+  const b = s.bankDetails || {};
+  return {
+    ...EMPTY,
+    ...s,
+    bankDetails: {
+      ...EMPTY.bankDetails,
+      ...b,
+      accountNumber: b.accountNumberMasked || b.accountNumber || '',
+      ifsc: b.routingCodeMasked || b.ifsc || b.routingCode || '',
+    },
+    openingBalanceDate: s.openingBalanceDate || fyStart(),
+    openingBalanceType: s.openingBalanceType || 'payable',
+  };
+};
 const showDate = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN') : '');
 
 // The state a GSTIN is registered in, or '' (short, mistyped or unknown code).
-export const gstinState = (gstin) => {
+const gstinState = (gstin) => {
   const d = decodeGstin(gstin);
   return d?.checksumOk && d.state ? d.state : '';
 };
@@ -30,12 +52,86 @@ export const gstinState = (gstin) => {
 export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromBills = 0, onAddFromBills }) {
   const [form, setForm] = useState(null); // null: closed; else the supplier being added / edited
   const [pay, setPay] = useState(null); // null: closed; else { supplier, amount, date, mode, reference }
+  const [verifyingGstin, setVerifyingGstin] = useState(false);
+  const [gstinVerifyResult, setGstinVerifyResult] = useState(null);
+  const gstinRunRef = useRef(0);
+  const openForm = (next) => {
+    gstinRunRef.current += 1;
+    setVerifyingGstin(false);
+    setGstinVerifyResult(null);
+    setForm(next);
+  };
+  const closeForm = () => openForm(null);
   const set = (field, value) => setForm(prev => ({ ...prev, [field]: value }));
-  const setGstin = (value) => setForm(prev => {
-    const gstin = value.toUpperCase();
-    const state = gstinState(gstin);
-    return state ? { ...prev, gstin, state } : { ...prev, gstin };
-  });
+  const setBank = (field, value) => setForm(prev => ({ ...prev, bankDetails: { ...(prev.bankDetails || {}), [field]: value } }));
+  const setGstin = (value) => {
+    gstinRunRef.current += 1;
+    setVerifyingGstin(false);
+    setGstinVerifyResult(null);
+    setForm(prev => {
+      if (!prev) return prev;
+      const gstin = value.toUpperCase();
+      const d = decodeGstin(gstin);
+      const state = d?.checksumOk && d.state ? d.state : '';
+      return {
+        ...prev,
+        gstin,
+        ...(state ? { state } : {}),
+        ...(d?.checksumOk && d.pan && !prev.pan ? { pan: d.pan } : {}),
+      };
+    });
+  };
+  const verifyGstin = async () => {
+    const gstin = String(form?.gstin || '').trim().toUpperCase();
+    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(gstin)) {
+      setGstinVerifyResult({ ok: false, message: 'Enter a valid 15-character GSTIN first.' });
+      return;
+    }
+    const run = ++gstinRunRef.current;
+    setVerifyingGstin(true);
+    setGstinVerifyResult(null);
+    try {
+      const res = await fetch(`/api/gstin/${encodeURIComponent(gstin)}`);
+      let payload = null;
+      try { payload = await res.json(); } catch { payload = null; }
+      if (run !== gstinRunRef.current) return;
+      if (!res.ok || !payload?.success || !payload?.data) {
+        setGstinVerifyResult({ ok: false, message: payload?.error || `Verification failed (HTTP ${res.status}).` });
+        return;
+      }
+      const d = payload.data;
+      const decoded = decodeGstin(gstin);
+      let applied = false;
+      setForm(prev => {
+        if (!prev || String(prev.gstin || '').trim().toUpperCase() !== gstin) return prev;
+        applied = true;
+        return {
+          ...prev,
+          gstin,
+          name: prev.name?.trim() || d.trade_name || d.legal_name || '',
+          legalName: d.legal_name || prev.legalName || '',
+          address: d.formatted_address || d.address || prev.address || '',
+          city: d.resolved_city || d.city || prev.city || '',
+          pin: d.resolved_pincode || d.pincode || prev.pin || '',
+          state: decoded?.state || prev.state || '',
+          pan: decoded?.pan || prev.pan || '',
+        };
+      });
+      if (!applied) return;
+      setGstinVerifyResult({
+        ok: true,
+        status: d.status || 'Verified',
+        message: d.status === 'Active'
+          ? `Verified · ${d.status}${d.taxpayer_type ? ` (${d.taxpayer_type})` : ''}`
+          : `GSTIN status: ${d.status || 'Unknown'}${d.taxpayer_type ? ` (${d.taxpayer_type})` : ''}`,
+      });
+    } catch {
+      if (run !== gstinRunRef.current) return;
+      setGstinVerifyResult({ ok: false, message: 'Could not reach the GSTIN verification server.' });
+    } finally {
+      if (run === gstinRunRef.current) setVerifyingGstin(false);
+    }
+  };
 
   const save = async () => {
     const name = form.name.trim();
@@ -56,9 +152,25 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
     const record = {
       ...form,
       name, gstin, email,
+      legalName: (form.legalName || '').trim(),
+      pan: (form.pan || '').trim().toUpperCase(),
+      msmeNumber: (form.msmeNumber || '').trim().toUpperCase(),
+      cin: (form.cin || '').trim().toUpperCase(),
       address: form.address.trim(),
+      city: (form.city || '').trim(),
+      pin: (form.pin || '').trim(),
       phone: form.phone.trim(),
       drugLicence: form.drugLicence.trim(),
+      isSEZ: !!form.isSEZ,
+      isComposition: !!form.isComposition,
+      bankDetails: {
+        accountHolderName: (form.bankDetails?.accountHolderName || '').trim(),
+        bankName: (form.bankDetails?.bankName || '').trim(),
+        branchName: (form.bankDetails?.branchName || '').trim(),
+        accountNumber: (form.bankDetails?.accountNumber || '').trim(),
+        routingCode: (form.bankDetails?.ifsc || form.bankDetails?.routingCode || '').trim().toUpperCase(),
+        upiId: (form.bankDetails?.upiId || '').trim(),
+      },
       paymentTermsDays,
       state: gstinState(gstin) || form.state,
       ...supplierOpeningFields(form, localToday()),
@@ -71,7 +183,7 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
     try {
       await saveSupplier(record);
       toast(form.id ? `${name} updated` : `${name} saved`, 'success');
-      setForm(null);
+      closeForm();
       onChanged();
     } catch {
       toast('Could not save the supplier', 'error');
@@ -141,7 +253,7 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
           <button type="button" className="btn btn-secondary" style={{ marginLeft: 'auto' }} onClick={onAddFromBills}
             title="Add every supplier named on your purchase bills that is not in this list, with the GSTIN and address from the latest bill">Add {fromBills} from your bills</button>
         )}
-        <button className="btn btn-primary" style={fromBills > 0 ? undefined : { marginLeft: 'auto' }} onClick={() => setForm(blankForm())} title="Save a new supplier's name, GSTIN and contact details"><Plus size={16} /> Add supplier</button>
+        <button className="btn btn-primary" style={fromBills > 0 ? undefined : { marginLeft: 'auto' }} onClick={() => openForm(blankForm())} title="Save a new supplier's name, GSTIN and contact details"><Plus size={16} /> Add supplier</button>
       </div>
       {suppliers.length === 0 ? (
         <div className="empty-state">
@@ -174,7 +286,7 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
                       {supplierOpeningOf(s) > 0 && (
                         <button className="icon-btn icon-btn-green" onClick={() => openPay(s)} title="Pay opening balance: record a payment against what you owed them when you started" aria-label={`Pay opening balance to ${s.name}`}><IndianRupee size={15} /></button>
                       )}
-                      <button className="icon-btn icon-btn-blue" onClick={() => setForm(blankForm(s))} title="Edit" aria-label={`Edit supplier ${s.name}`}><Edit3 size={15} /></button>
+                      <button className="icon-btn icon-btn-blue" onClick={() => openForm(blankForm(s))} title="Edit" aria-label={`Edit supplier ${s.name}`}><Edit3 size={15} /></button>
                       <button className="icon-btn icon-btn-red" onClick={() => remove(s)} title="Delete" aria-label={`Delete supplier ${s.name}`}><Trash2 size={15} /></button>
                     </div>
                   </td>
@@ -186,7 +298,7 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
       )}
 
       {form && (
-        <div className="modal-overlay" onClick={() => setForm(null)}>
+        <div className="modal-overlay" onClick={closeForm}>
           <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '560px' }}>
             <h3 className="section-title">{form.id ? 'Edit supplier' : 'Add supplier'}</h3>
             {/* Four columns, one on a phone (.form-fit). */}
@@ -195,10 +307,31 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
                 <label className="form-label" htmlFor="sup-name">Supplier name *</label>
                 <input id="sup-name" type="text" className="form-input" value={form.name} onChange={e => set('name', e.target.value)} autoFocus />
               </div>
-              <div className="form-group">
+              <div className="form-group form-half">
                 <label className="form-label" htmlFor="sup-gstin">GSTIN</label>
-                <input id="sup-gstin" type="text" className="form-input" value={form.gstin} maxLength={15}
-                  onChange={e => setGstin(e.target.value)} placeholder="15-digit GSTIN (optional)" />
+                <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                  <input id="sup-gstin" type="text" className="form-input" value={form.gstin} maxLength={15}
+                    onChange={e => setGstin(e.target.value)} placeholder="15-digit GSTIN (optional)" />
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={verifyGstin}
+                    disabled={verifyingGstin || !form.gstin.trim()}
+                    title="Verify GSTIN and auto-fill legal name, address, city, PIN, state and PAN"
+                    style={{ whiteSpace: 'nowrap', padding: '0.45rem 0.75rem', fontSize: '0.78rem' }}
+                  >
+                    {verifyingGstin ? 'Checking…' : 'Verify'}
+                  </button>
+                </div>
+                {gstinVerifyResult && (
+                  <small style={{ color: gstinVerifyResult.ok ? (gstinVerifyResult.status === 'Active' ? '#059669' : '#d97706') : '#dc2626', fontSize: '0.72rem', display: 'block', marginTop: '0.2rem' }}>
+                    {gstinVerifyResult.ok ? '✓ ' : '⚠ '}{gstinVerifyResult.message}
+                  </small>
+                )}
+              </div>
+              <div className="form-group form-half">
+                <label className="form-label" htmlFor="sup-legal-name">Legal / Registered name</label>
+                <input id="sup-legal-name" type="text" className="form-input" value={form.legalName || ''} onChange={e => set('legalName', e.target.value)} placeholder="As on GST certificate" />
               </div>
               <div className="form-group">
                 <label className="form-label" htmlFor="sup-state">State</label>
@@ -210,7 +343,27 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
               </div>
               <div className="form-group form-half">
                 <label className="form-label" htmlFor="sup-address">Address</label>
-                <input id="sup-address" type="text" className="form-input" value={form.address} onChange={e => set('address', e.target.value)} placeholder="Street, City" />
+                <input id="sup-address" type="text" className="form-input" value={form.address} onChange={e => set('address', e.target.value)} placeholder="Street, locality" />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="sup-city">City</label>
+                <input id="sup-city" type="text" className="form-input" value={form.city || ''} onChange={e => set('city', e.target.value)} placeholder="e.g. Silvassa" />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="sup-pin">PIN code</label>
+                <input id="sup-pin" type="text" className="form-input" maxLength={6} inputMode="numeric" value={form.pin || ''} onChange={e => set('pin', e.target.value)} placeholder="6 digits" />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="sup-pan">PAN</label>
+                <input id="sup-pan" type="text" className="form-input" maxLength={10} value={form.pan || ''} onChange={e => set('pan', e.target.value.toUpperCase())} placeholder="e.g. AAAAA1234A" />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="sup-msme">MSME / Udyam no.</label>
+                <input id="sup-msme" type="text" className="form-input" value={form.msmeNumber || ''} onChange={e => set('msmeNumber', e.target.value.toUpperCase())} placeholder="UDYAM-..." />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="sup-cin">CIN / Reg. no.</label>
+                <input id="sup-cin" type="text" className="form-input" value={form.cin || ''} onChange={e => set('cin', e.target.value.toUpperCase())} placeholder="Optional" />
               </div>
               <div className="form-group">
                 <label className="form-label" htmlFor="sup-phone">Phone</label>
@@ -251,9 +404,50 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
                   <option value="receivable">They owe you</option>
                 </select>
               </div>
+              <div className="form-group" style={{ gridColumn: '1 / -1', display: 'flex', gap: '1.25rem', flexWrap: 'wrap' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem', cursor: 'pointer', margin: 0 }}>
+                  <input type="checkbox" checked={!!form.isSEZ} onChange={e => set('isSEZ', e.target.checked)} style={{ width: 16, height: 16, accentColor: 'var(--primary)' }} />
+                  <span>SEZ unit / Developer</span>
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem', cursor: 'pointer', margin: 0 }}>
+                  <input type="checkbox" checked={!!form.isComposition} onChange={e => set('isComposition', e.target.checked)} style={{ width: 16, height: 16, accentColor: 'var(--primary)' }} />
+                  <span>Composition scheme</span>
+                </label>
+              </div>
+              <div className="form-group" style={{ gridColumn: '1 / -1', borderTop: '1px solid var(--border)', paddingTop: '0.7rem', marginTop: '0.2rem' }}>
+                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>
+                  Bank Details (for vendor payments)
+                </div>
+                <div className="grid form-fit gap-3">
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="sup-bank-holder">Account holder</label>
+                    <input id="sup-bank-holder" type="text" className="form-input" value={form.bankDetails?.accountHolderName || ''} onChange={e => setBank('accountHolderName', e.target.value)} placeholder="Beneficiary name" />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="sup-bank-name">Bank name</label>
+                    <input id="sup-bank-name" type="text" className="form-input" value={form.bankDetails?.bankName || ''} onChange={e => setBank('bankName', e.target.value)} placeholder="e.g. HDFC Bank" />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="sup-bank-acc">Account number</label>
+                    <input id="sup-bank-acc" type="text" className="form-input" value={form.bankDetails?.accountNumber || ''} onChange={e => setBank('accountNumber', e.target.value)} placeholder="Account no." />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="sup-bank-ifsc">IFSC code</label>
+                    <input id="sup-bank-ifsc" type="text" className="form-input" value={form.bankDetails?.ifsc || ''} onChange={e => setBank('ifsc', e.target.value.toUpperCase())} placeholder="e.g. HDFC0001234" />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="sup-bank-branch">Branch</label>
+                    <input id="sup-bank-branch" type="text" className="form-input" value={form.bankDetails?.branchName || ''} onChange={e => setBank('branchName', e.target.value)} placeholder="Branch name" />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="sup-bank-upi">UPI ID</label>
+                    <input id="sup-bank-upi" type="text" className="form-input" value={form.bankDetails?.upiId || ''} onChange={e => setBank('upiId', e.target.value)} placeholder="vendor@upi" />
+                  </div>
+                </div>
+              </div>
             </div>
             <div className="flex gap-2 justify-end mt-4">
-              <button className="btn btn-secondary" onClick={() => setForm(null)} title="Close without saving">Cancel</button>
+              <button className="btn btn-secondary" onClick={closeForm} title="Close without saving">Cancel</button>
               <button className="btn btn-primary" onClick={save} title={form.id ? 'Save the changes to this supplier' : 'Save this supplier'}><Save size={16} /> {form.id ? 'Update' : 'Save'}</button>
             </div>
           </div>

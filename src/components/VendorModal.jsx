@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import {
   getCountryConfig,
@@ -15,10 +15,17 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function makeEmptyForm(fallbackCountry) {
   return {
     name: '',
+    legalName: '',
     contactPerson: '',
     email: '',
     phone: '',
     gstin: '',
+    pan: '',
+    msmeNumber: '',
+    cin: '',
+    drugLicence: '',
+    isSEZ: false,
+    isComposition: false,
     address: '',
     city: '',
     pin: '',
@@ -29,8 +36,10 @@ function makeEmptyForm(fallbackCountry) {
     bankDetails: {
       accountHolderName: '',
       bankName: '',
+      branchName: '',
       accountNumber: '',
       routingCode: '',
+      upiId: '',
     },
   };
 }
@@ -44,16 +53,28 @@ export default function VendorModal({ show, onClose, onSave, vendor, isEditing, 
   const [showRoutingCode, setShowRoutingCode] = useState(false);
   const [revealingBank, setRevealingBank] = useState(false);
   const [bankRevealed, setBankRevealed] = useState(false);
+  const [verifyingGstin, setVerifyingGstin] = useState(false);
+  const [gstinVerifyResult, setGstinVerifyResult] = useState(null); // { ok, status, taxpayerType, message }
+  const gstinRunRef = useRef(0);
 
   useEffect(() => {
+    gstinRunRef.current += 1;
+    setVerifyingGstin(false);
     if (show && vendor) {
       const bank = vendor.bankDetails || {};
       setForm({
         name: vendor.name || '',
+        legalName: vendor.legalName || '',
         contactPerson: vendor.contactPerson || '',
         email: vendor.email || '',
         phone: vendor.phone || '',
         gstin: vendor.gstin || '',
+        pan: vendor.pan || '',
+        msmeNumber: vendor.msmeNumber || '',
+        cin: vendor.cin || '',
+        drugLicence: vendor.drugLicence || '',
+        isSEZ: !!vendor.isSEZ,
+        isComposition: !!vendor.isComposition,
         address: vendor.address || '',
         city: vendor.city || '',
         pin: vendor.pin || '',
@@ -64,8 +85,10 @@ export default function VendorModal({ show, onClose, onSave, vendor, isEditing, 
         bankDetails: {
           accountHolderName: bank.accountHolderName || '',
           bankName: bank.bankName || '',
+          branchName: bank.branchName || '',
           accountNumber: bank.accountNumberMasked || '',
           routingCode: bank.routingCodeMasked || '',
+          upiId: bank.upiId || '',
         },
       });
       setBankRevealed(false);
@@ -74,6 +97,7 @@ export default function VendorModal({ show, onClose, onSave, vendor, isEditing, 
       setBankRevealed(true);
     }
     setTaxIdWarning('');
+    setGstinVerifyResult(null);
     setErrors({});
     setShowAccountNumber(false);
     setShowRoutingCode(false);
@@ -96,10 +120,64 @@ export default function VendorModal({ show, onClose, onSave, vendor, isEditing, 
       return;
     }
     if (!decoded.state) return;
-    if (!form.state?.trim()) {
-      setForm((prev) => ({ ...prev, state: decoded.state }));
-    } else if (form.state.trim().toLowerCase() !== decoded.state.toLowerCase()) {
+    setForm((prev) => ({
+      ...prev,
+      ...(!prev.state?.trim() ? { state: decoded.state } : {}),
+      ...(!prev.pan?.trim() && decoded.pan ? { pan: decoded.pan } : {}),
+    }));
+    if (form.state?.trim() && form.state.trim().toLowerCase() !== decoded.state.toLowerCase()) {
       setTaxIdWarning(`This GSTIN is registered in ${decoded.state}, but the state says ${form.state}.`);
+    }
+  };
+
+  const handleVerifyGstin = async () => {
+    const gstin = form.gstin.trim().toUpperCase();
+    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(gstin)) {
+      setGstinVerifyResult({ ok: false, message: 'Enter a valid 15-character GSTIN first.' });
+      return;
+    }
+    const run = ++gstinRunRef.current;
+    setVerifyingGstin(true);
+    setGstinVerifyResult(null);
+    setTaxIdWarning('');
+    try {
+      const res = await fetch(`/api/gstin/${encodeURIComponent(gstin)}`);
+      let payload = null;
+      try { payload = await res.json(); } catch { payload = null; }
+      if (run !== gstinRunRef.current) return;
+      if (!res.ok || !payload?.success || !payload?.data) {
+        setGstinVerifyResult({ ok: false, message: payload?.error || `Verification failed (HTTP ${res.status}).` });
+        return;
+      }
+      const d = payload.data;
+      const decoded = decodeGstin(gstin);
+      setForm((prev) => {
+        if (String(prev.gstin || '').trim().toUpperCase() !== gstin) return prev;
+        return {
+          ...prev,
+          gstin,
+          name: prev.name?.trim() || d.trade_name || d.legal_name || '',
+          legalName: d.legal_name || prev.legalName || '',
+          address: d.formatted_address || d.address || prev.address || '',
+          city: d.resolved_city || d.city || prev.city || '',
+          pin: d.resolved_pincode || d.pincode || prev.pin || '',
+          state: decoded?.state || prev.state || '',
+          pan: decoded?.pan || prev.pan || '',
+        };
+      });
+      setGstinVerifyResult({
+        ok: true,
+        status: d.status || 'Verified',
+        taxpayerType: d.taxpayer_type || '',
+        message: d.status === 'Active'
+          ? `Verified · ${d.status}${d.taxpayer_type ? ` (${d.taxpayer_type})` : ''}`
+          : `GSTIN status: ${d.status || 'Unknown'}${d.taxpayer_type ? ` (${d.taxpayer_type})` : ''}`,
+      });
+    } catch {
+      if (run !== gstinRunRef.current) return;
+      setGstinVerifyResult({ ok: false, message: 'Could not reach the GSTIN verification server.' });
+    } finally {
+      if (run === gstinRunRef.current) setVerifyingGstin(false);
     }
   };
 
@@ -149,10 +227,15 @@ export default function VendorModal({ show, onClose, onSave, vendor, isEditing, 
     onSave({
       ...form,
       name: form.name.trim(),
+      legalName: form.legalName.trim(),
       contactPerson: form.contactPerson.trim(),
       email: form.email.trim(),
       phone: form.phone.trim(),
       gstin: form.gstin.trim().toUpperCase(),
+      pan: form.pan.trim().toUpperCase(),
+      msmeNumber: form.msmeNumber.trim().toUpperCase(),
+      cin: form.cin.trim().toUpperCase(),
+      drugLicence: form.drugLicence.trim(),
       paymentTermsDays: form.paymentTermsDays === '' ? '' : Math.max(0, parseInt(form.paymentTermsDays, 10) || 0),
     });
   };
@@ -207,19 +290,51 @@ export default function VendorModal({ show, onClose, onSave, vendor, isEditing, 
 
           <div className="form-group">
             <label className="form-label">{cc.taxIdLabel}</label>
-            <input
-              type="text"
-              className="form-input"
-              style={taxIdWarning ? { borderColor: '#f59e0b' } : undefined}
-              value={form.gstin}
-              onChange={(e) => {
-                setForm((prev) => ({ ...prev, gstin: e.target.value.toUpperCase() }));
-                if (taxIdWarning) setTaxIdWarning('');
-              }}
-              onBlur={handleTaxIdBlur}
-              placeholder={cc.taxIdPlaceholder}
-              maxLength={20}
-            />
+            <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+              <input
+                type="text"
+                className="form-input"
+                style={taxIdWarning ? { borderColor: '#f59e0b' } : undefined}
+                value={form.gstin}
+                onChange={(e) => {
+                  gstinRunRef.current += 1;
+                  setVerifyingGstin(false);
+                  setForm((prev) => ({ ...prev, gstin: e.target.value.toUpperCase() }));
+                  if (taxIdWarning) setTaxIdWarning('');
+                  if (gstinVerifyResult) setGstinVerifyResult(null);
+                }}
+                onBlur={handleTaxIdBlur}
+                placeholder={cc.taxIdPlaceholder}
+                maxLength={20}
+              />
+              {form.country === 'India' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleVerifyGstin}
+                  disabled={verifyingGstin || !form.gstin.trim()}
+                  title="Verify GSTIN via gstinapi.in and auto-fill legal name, address, city, PIN, state & PAN"
+                  style={{ whiteSpace: 'nowrap', padding: '0.45rem 0.7rem', fontSize: '0.78rem' }}
+                >
+                  {verifyingGstin ? 'Checking…' : 'Verify'}
+                </button>
+              )}
+            </div>
+            {gstinVerifyResult && (
+              <small
+                style={{
+                  color: gstinVerifyResult.ok
+                    ? (gstinVerifyResult.status === 'Active' ? '#059669' : '#d97706')
+                    : '#dc2626',
+                  fontSize: '0.72rem',
+                  display: 'block',
+                  marginTop: '0.2rem',
+                }}
+              >
+                {gstinVerifyResult.ok ? '✓ ' : '⚠ '}
+                {gstinVerifyResult.message}
+              </small>
+            )}
             {taxIdWarning && (
               <small style={{ color: '#d97706', fontSize: '0.7rem', display: 'block', marginTop: '0.2rem' }}>
                 ⚠ {taxIdWarning}
@@ -458,6 +573,108 @@ export default function VendorModal({ show, onClose, onSave, vendor, isEditing, 
                 </div>
                 {errors.routingCode && <small style={{ color: '#dc2626', fontSize: '0.72rem' }}>{errors.routingCode}</small>}
               </div>
+              <div className="form-group">
+                <label className="form-label">Branch Name</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={form.bankDetails.branchName || ''}
+                  onChange={(e) => updateBank('branchName', e.target.value)}
+                  placeholder="e.g. Ankleshwar GIDC Branch"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">UPI ID (optional)</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={form.bankDetails.upiId || ''}
+                  onChange={(e) => updateBank('upiId', e.target.value)}
+                  placeholder="e.g. vendor@upi"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Legal & Business Registration Details */}
+          <div style={{ gridColumn: 'span 2', borderTop: '1px solid var(--border)', paddingTop: '0.75rem' }}>
+            <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>
+              Legal &amp; Registration Details
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="form-group" style={{ gridColumn: 'span 2' }}>
+                <label className="form-label">Legal / Registered Name (optional)</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={form.legalName}
+                  onChange={(e) => setForm((prev) => ({ ...prev, legalName: e.target.value }))}
+                  placeholder="As printed on GST certificate (if different from trade name)"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">PAN</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  maxLength={10}
+                  value={form.pan}
+                  onChange={(e) => setForm((prev) => ({ ...prev, pan: e.target.value.toUpperCase() }))}
+                  placeholder="e.g. AAAAA1234A"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">MSME / Udyam No. (optional)</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={form.msmeNumber}
+                  onChange={(e) => setForm((prev) => ({ ...prev, msmeNumber: e.target.value.toUpperCase() }))}
+                  placeholder="e.g. UDYAM-GJ-00-0000000"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">CIN / Registration No. (optional)</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={form.cin}
+                  onChange={(e) => setForm((prev) => ({ ...prev, cin: e.target.value.toUpperCase() }))}
+                  placeholder="e.g. U12345GJ2020PTC123456"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Drug Licence No. (optional)</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={form.drugLicence}
+                  onChange={(e) => setForm((prev) => ({ ...prev, drugLicence: e.target.value }))}
+                  placeholder="e.g. 20B/1234, 21B/1235"
+                />
+              </div>
+              {form.country === 'India' && (
+                <div className="form-group" style={{ gridColumn: 'span 2', display: 'flex', gap: '1.25rem', flexWrap: 'wrap' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.82rem', cursor: 'pointer', margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={!!form.isSEZ}
+                      onChange={(e) => setForm((prev) => ({ ...prev, isSEZ: e.target.checked }))}
+                      style={{ width: 16, height: 16, accentColor: 'var(--primary)' }}
+                    />
+                    <span>SEZ unit / Developer</span>
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.82rem', cursor: 'pointer', margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={!!form.isComposition}
+                      onChange={(e) => setForm((prev) => ({ ...prev, isComposition: e.target.checked }))}
+                      style={{ width: 16, height: 16, accentColor: 'var(--primary)' }}
+                    />
+                    <span>Composition scheme vendor</span>
+                  </label>
+                </div>
+              )}
             </div>
           </div>
 

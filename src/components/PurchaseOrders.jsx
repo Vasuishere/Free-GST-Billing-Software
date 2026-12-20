@@ -4,9 +4,11 @@
 import { useState } from 'react';
 import { ClipboardList, Search, X, Eye, Edit3, Copy, Ban, FileText, Download, Printer, MessageCircle, Mail } from 'lucide-react';
 import ActionsMenu from './ActionsMenu';
-import { formatCurrency, splitPurchaseTax, parseLocalDate, numberToWords } from '../utils';
+import { splitPurchaseTax, parseLocalDate, getPaperSize, formatCurrency } from '../utils';
 import { purchaseTotals, poStatus, poLineProgress, PO_STATUS_LABELS, purchaseLineTax } from '../utils/purchaseOrders';
 import { getPrintSettings } from '../utils/printSettings';
+import { addCanvasAsA4Pages, safeBreaks } from '../utils/billPdf';
+import { singleTableLines } from '../utils/invoiceFit';
 import { sendPdfOnWhatsApp } from '../utils/share';
 import { toast } from './Toast';
 import HelpButton from './HelpButton';
@@ -19,126 +21,228 @@ const STATUS_COLORS = {
 };
 
 const showDate = (d) => (d ? parseLocalDate(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
-const fmt = (n) => (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // v1.10.85 (#171) - after any line discount.
 const lineAmount = (it) => purchaseLineTax({ ...it, quantity: Number(it.quantity) || 0, rate: Number(it.rate) || 0 }).amount;
 
-// Same accent colour the purchase bill PDF uses.
-function accentRGB(ps) {
-  const hex = String(ps?.userColorsEnabled ? ps.pdfAccent || '' : '').replace('#', '');
-  return /^[0-9a-f]{6}$/i.test(hex) ? [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)) : [30, 64, 175];
-}
-
-// The PO as an A4 PDF: your business at the top, the supplier, the items, the
-// GST split, terms and a signature box. jsPDF only, like the purchase bill PDF.
+// Render the Purchase Order using the exact same InvoicePreview component,
+// print settings, and html2canvas -> jsPDF pipeline as Tax Invoices.
 async function buildPoPdf(po, profile) {
   const { jsPDF } = await import('jspdf');
+  const html2canvas = (await import('../utils/invoiceCanvas')).default;
+  const InvoicePreviewMod = await import('./InvoicePreview');
+  const { createRoot } = await import('react-dom/client');
+  const { createElement } = await import('react');
+
+  let savedOpts = {};
+  try {
+    const raw = localStorage.getItem('freegstbill_invoiceOptions');
+    if (raw) savedOpts = JSON.parse(raw) || {};
+  } catch { /* ignore storage errors */ }
+
   const ps = getPrintSettings();
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  const L = 15, R = 195;
-  const t = purchaseTotals(po.items);
-  let y = 18;
+  const basePaperSize = ps?.paperSize && !savedOpts.paperSize ? ps.paperSize : savedOpts?.paperSize;
+  const paper = getPaperSize(basePaperSize, savedOpts || {});
+  const isThermal = paper.kind === 'thermal';
+  const poNote = String(po.note || '').trim();
+  const hasPoNote = !!poNote;
 
-  // Business (left) and the title with PO details (right).
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(0);
-  doc.text('PURCHASE ORDER', R, y, { align: 'right' });
-  doc.setFontSize(14);
-  const nameLines = doc.splitTextToSize(profile?.businessName || '', 105);
-  nameLines.forEach((line, i) => doc.text(line, L, y + i * 6));
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(80);
-  let ly = y + Math.max(1, nameLines.length) * 6;
-  const bizLines = [
-    ...doc.splitTextToSize(profile?.address || '', 105),
-    profile?.state ? `State: ${profile.state}` : '',
-    profile?.gstin ? `GSTIN: ${profile.gstin}` : '',
-    [profile?.phone && `Phone: ${profile.phone}`, profile?.email].filter(Boolean).join('   '),
-  ].filter(Boolean);
-  bizLines.forEach(line => { doc.text(line, L, ly); ly += 4.5; });
-  let ry = y + 8;
-  doc.setFontSize(10); doc.setTextColor(0);
-  [['PO No', po.poNumber || '-'], ['PO date', showDate(po.date) || '-'], ...(po.expectedDate ? [['Expected by', showDate(po.expectedDate)]] : [])]
-    .forEach(([k, v]) => { doc.setFont('helvetica', 'normal'); doc.text(`${k}:`, R - 45, ry); doc.setFont('helvetica', 'bold'); doc.text(String(v), R, ry, { align: 'right' }); ry += 5; });
-  y = Math.max(ly, ry) + 3;
-  doc.setDrawColor(...accentRGB(ps)); doc.setLineWidth(0.5); doc.line(L, y, R, y); y += 7;
-
-  // Supplier
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(100);
-  doc.text('TO (SUPPLIER)', L, y); y += 5;
-  doc.setFontSize(11); doc.setTextColor(0); doc.text(po.supplierName || '-', L, y); y += 5;
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(60);
-  if (po.supplierAddress) doc.splitTextToSize(po.supplierAddress, 120).forEach(line => { doc.text(line, L, y); y += 4.5; });
-  if (po.supplierGstin) { doc.text(`GSTIN: ${po.supplierGstin}`, L, y); y += 4.5; }
-  doc.text(po.interstate ? 'Inter-state supply (IGST)' : 'Within the state (CGST + SGST)', L, y); y += 8;
-
-  // Items
-  const cols = { n: L, d: L + 7, h: L + 82, q: L + 112, u: L + 114, r: L + 145, g: L + 160 };
-  const head = () => {
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(0);
-    doc.text('#', cols.n, y); doc.text('Description', cols.d, y); doc.text('HSN', cols.h, y);
-    doc.text('Qty', cols.q, y, { align: 'right' }); doc.text('Unit', cols.u, y);
-    doc.text('Rate', cols.r, y, { align: 'right' }); doc.text('GST%', cols.g, y, { align: 'right' });
-    doc.text('Amount', R, y, { align: 'right' });
-    y += 2; doc.setLineWidth(0.2); doc.setDrawColor(150); doc.line(L, y, R, y); y += 5;
-    doc.setFont('helvetica', 'normal');
+  const options = {
+    ...savedOpts,
+    currency: 'INR',
+    exchangeRate: undefined,
+    reverseCharge: false,
+    customTitle: 'PURCHASE ORDER',
+    showGST: true,
+    showDiscount: (po.items || []).some((it) => Number(it.discount) > 0),
+    showReverseChargeLine: false,
+    showBankDetails: false,
+    showUPI: false,
+    showUpiQr: false,
+    showPaymentDetails: false,
+    showEInvoice: false,
+    showTerms: !isThermal && hasPoNote,
+    showNotes: isThermal && hasPoNote,
+    ...(ps?.paperSize && !savedOpts.paperSize ? { paperSize: ps.paperSize } : {}),
   };
-  head();
-  (po.items || []).forEach((it, idx) => {
-    const name = doc.splitTextToSize(String(it.name || '-'), 72);
-    const rowH = Math.max(6, name.length * 4.5);
-    if (y + rowH > 270) { doc.addPage(); y = 20; head(); }
-    doc.text(String(idx + 1), cols.n, y);
-    name.forEach((line, i) => doc.text(line, cols.d, y + i * 4.5));
-    doc.text(String(it.hsn || '-'), cols.h, y);
-    doc.text(String(it.quantity || 0), cols.q, y, { align: 'right' });
-    doc.text(String(it.unit || ''), cols.u, y);
-    doc.text(fmt(it.rate), cols.r, y, { align: 'right' });
-    doc.text(`${Number(it.taxPercent) || 0}%`, cols.g, y, { align: 'right' });
-    doc.text(fmt(lineAmount(it)), R, y, { align: 'right' });
-    y += rowH;
-  });
 
-  // Totals
-  if (y > 230) { doc.addPage(); y = 20; }
-  y += 2; doc.setDrawColor(...accentRGB(ps)); doc.setLineWidth(0.4); doc.line(L + 100, y, R, y); y += 6;
-  doc.setFontSize(9); doc.setTextColor(60);
+  const t = purchaseTotals(po.items);
   const split = splitPurchaseTax(t.tax, !!po.interstate);
-  const rows = [['Taxable value', t.taxable],
-    ...(po.interstate ? [['IGST', split.igst]] : [['CGST', split.cgst], ['SGST', split.sgst]]),
-    ...(t.cess > 0.005 ? [['Cess', t.cess]] : [])];
-  rows.forEach(([k, v]) => { doc.text(k, L + 100, y); doc.text(fmt(v), R, y, { align: 'right' }); y += 5; });
-  doc.setDrawColor(0); doc.setLineWidth(0.5); doc.line(L + 100, y - 2, R, y - 2); y += 4;
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(0);
-  doc.text('TOTAL (INR)', L + 100, y); doc.text(fmt(t.finalTotal), R, y, { align: 'right' }); y += 6;
-  doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5); doc.setTextColor(80);
-  doc.splitTextToSize(numberToWords(Math.round(t.finalTotal * 100) / 100), R - L).forEach(line => { doc.text(line, L, y); y += 4.2; });
-  y += 4;
+  const subtotal = (po.items || []).reduce((sum, it) => sum + (Number(it.quantity) || 0) * (Number(it.rate) || 0), 0);
+  const totalDiscount = (po.items || []).reduce((sum, it) => sum + purchaseLineTax(it).discount, 0);
 
-  // Terms
-  if (po.note) {
-    const lines = doc.splitTextToSize(po.note, R - L);
-    if (y + 6 + lines.length * 4.5 > 255) { doc.addPage(); y = 20; }
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(0);
-    doc.text('Notes / terms', L, y); y += 5;
-    doc.setFont('helvetica', 'normal'); doc.setTextColor(60);
-    lines.forEach(line => { doc.text(line, L, y); y += 4.5; });
-  }
+  const items = (po.items || []).map((it, idx) => ({
+    id: it.id || `po-item-${idx}`,
+    name: it.name || '',
+    hsn: it.hsn || '',
+    quantity: Number(it.quantity) || 0,
+    unit: it.unit || '',
+    rate: Number(it.rate) || 0,
+    discount: Number(it.discount) || 0,
+    discountType: it.discountType === 'percent' ? 'percent' : 'fixed',
+    taxPercent: Number(it.taxPercent) || 0,
+    cessPercent: Number(it.cessPercent) || 0,
+  }));
 
-  // Signature, bottom right.
-  if (y > 250) { doc.addPage(); y = 20; }
-  const sy = Math.max(y + 8, 252);
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(0);
-  doc.text(`For ${profile?.businessName || ''}`, R, sy, { align: 'right' });
-  const sig = profile?.signature || (ps.signatureShow !== false ? ps.signatureImage : '');
-  if (sig && /^data:image\/(png|jpe?g)/i.test(sig)) {
-    try {
-      const p = doc.getImageProperties(sig);
-      const h = 14, w = Math.min(50, (p.width / p.height) * h);
-      doc.addImage(sig, R - w, sy + 2, w, h);
-    } catch { /* an unreadable image leaves the space blank for a pen */ }
+  const totals = {
+    subtotal,
+    totalDiscount,
+    taxableAmount: t.taxable,
+    cgst: po.interstate ? 0 : split.cgst,
+    sgst: po.interstate ? 0 : split.sgst,
+    igst: po.interstate ? split.igst : 0,
+    utgst: 0,
+    cess: t.cess || 0,
+    roundOff: t.roundOff || 0,
+    total: t.finalTotal,
+    isInterstate: !!po.interstate,
+  };
+
+  const client = {
+    name: po.supplierName || '-',
+    address: po.supplierAddress || '',
+    gstin: po.supplierGstin || '',
+    state: po.interstate ? '' : (profile?.state || ''),
+    country: profile?.country || 'India',
+  };
+
+  const details = {
+    invoiceNumber: po.poNumber || '',
+    invoiceDate: po.date || '',
+    dueDate: po.expectedDate || '',
+    shipToSameAsBilling: true,
+  };
+
+  const container = document.createElement('div');
+  container.style.cssText = `position:fixed;left:-99999px;top:0;width:${Math.ceil((paper.widthMm * 96) / 25.4)}px;background:#fff;`;
+  document.body.appendChild(container);
+  const root = createRoot(container);
+
+  try {
+    await new Promise((resolve) => {
+      root.render(createElement(InvoicePreviewMod.default, {
+        profile: profile || {},
+        client,
+        details,
+        items,
+        totals,
+        invoiceType: 'tax-invoice',
+        customTerms: isThermal ? '' : poNote,
+        customNotes: isThermal ? poNote : '',
+        options,
+        cancelled: !!po.cancelled,
+        madeAt: po.createdAt || null,
+      }));
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 100)));
+    });
+    const target = container.firstElementChild || container;
+    const capScale = Math.min(4, Math.max(2, Math.round((window.devicePixelRatio || 1) * 1.2)));
+    const targetRect = target.getBoundingClientRect();
+    const targetCssW = Math.max(1, Math.ceil(targetRect.width));
+    const totalCssH = Math.max(1, Math.ceil(targetRect.height));
+    const cssBreaks = [...target.querySelectorAll('tr, .inv-footer-block, [data-pdf-page-boundary], .inv-signature')]
+      .map((n) => Math.round(n.getBoundingClientRect().bottom - targetRect.top))
+      .filter((b) => b > 0 && b < totalCssH)
+      .sort((a, b) => a - b);
+
+    const maxBandCanvasH = Math.min(8192, Math.floor(24_000_000 / Math.max(1, targetCssW * capScale)));
+    const maxBandCssH = Math.max(300, Math.floor(maxBandCanvasH / capScale));
+    const pageW = paper.widthMm;
+
+    if (totalCssH <= maxBandCssH) {
+      const canvas = await html2canvas(target, {
+        scale: capScale,
+        backgroundColor: '#ffffff',
+        useCORS: false,
+        logging: false,
+        scrollX: 0,
+        scrollY: 0,
+        onclone: (_doc, el) => singleTableLines(el),
+      });
+      const pageH = isThermal ? Math.ceil((canvas.height * pageW) / canvas.width) + 1 : paper.heightMm;
+      const doc = new jsPDF({
+        orientation: pageW > pageH ? 'landscape' : 'portrait',
+        unit: 'mm',
+        format: [pageW, pageH],
+        compress: true,
+      });
+      addCanvasAsA4Pages(doc, canvas, false, safeBreaks(target, canvas), { pageW, pageH });
+      return doc;
+    }
+
+    const pageH = isThermal ? Math.ceil((totalCssH * pageW) / targetCssW) + 1 : paper.heightMm;
+    const doc = new jsPDF({
+      orientation: pageW > pageH ? 'landscape' : 'portrait',
+      unit: 'mm',
+      format: [pageW, pageH],
+      compress: true,
+    });
+
+    if (isThermal) {
+      let yMm = 0;
+      for (let yCss = 0; yCss < totalCssH;) {
+        let hCss = Math.min(maxBandCssH, totalCssH - yCss);
+        if (yCss + hCss < totalCssH) {
+          const cut = cssBreaks.filter((b) => b > yCss + hCss * 0.5 && b <= yCss + hCss).pop();
+          if (cut) hCss = cut - yCss;
+        }
+        const bandCanvas = await html2canvas(target, {
+          scale: capScale,
+          backgroundColor: '#ffffff',
+          useCORS: false,
+          logging: false,
+          scrollX: 0,
+          scrollY: 0,
+          windowHeight: totalCssH,
+          y: yCss,
+          height: hCss,
+          onclone: (_doc, el) => singleTableLines(el),
+        });
+        const bandMm = (bandCanvas.height * pageW) / bandCanvas.width;
+        doc.addImage(bandCanvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, yMm, pageW, bandMm, undefined, 'FAST');
+        yMm += bandMm;
+        yCss += hCss;
+      }
+      return doc;
+    }
+
+    const sliceCss = Math.max(1, Math.floor((targetCssW * pageH) / pageW));
+    let startOnNewPage = false;
+    for (let yCss = 0; yCss < totalCssH;) {
+      const targetSlice = Math.min(maxBandCssH, sliceCss);
+      let hCss = Math.min(targetSlice, totalCssH - yCss);
+      if (totalCssH - yCss <= targetSlice * 1.01 && totalCssH - yCss <= maxBandCssH) {
+        hCss = totalCssH - yCss;
+      }
+      if (yCss + hCss < totalCssH) {
+        const cut = cssBreaks.filter((b) => b > yCss + hCss * 0.5 && b <= yCss + hCss).pop();
+        if (cut) hCss = cut - yCss;
+      }
+      if (startOnNewPage && hCss < 2) break;
+      const bandCanvas = await html2canvas(target, {
+        scale: capScale,
+        backgroundColor: '#ffffff',
+        useCORS: false,
+        logging: false,
+        scrollX: 0,
+        scrollY: 0,
+        windowHeight: totalCssH,
+        y: yCss,
+        height: hCss,
+        onclone: (_doc, el) => singleTableLines(el),
+      });
+      const scaleRatio = bandCanvas.height / Math.max(1, hCss);
+      const bandBreaks = cssBreaks
+        .filter((b) => b > yCss && b < yCss + hCss)
+        .map((b) => Math.round((b - yCss) * scaleRatio));
+      addCanvasAsA4Pages(doc, bandCanvas, startOnNewPage, bandBreaks, { pageW, pageH });
+      startOnNewPage = true;
+      yCss += hCss;
+    }
+    return doc;
+  } finally {
+    root.unmount();
+    document.body.removeChild(container);
   }
-  doc.setFont('helvetica', 'normal');
-  doc.text('Authorised signatory', R, sy + 22, { align: 'right' });
-  return doc;
 }
 
 const pdfName = (po) => `${String(po.poNumber || 'Purchase-order').replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`;

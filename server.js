@@ -796,21 +796,54 @@ function isMaskedPlaceholder(val) {
   return typeof val === 'string' && val.includes('•');
 }
 
+function sanitiseVendorBankForStorage(inBank = {}, existingBank = {}) {
+  let accountNumberEnc = existingBank.accountNumberEnc || '';
+  let accountNumberLast4 = existingBank.accountNumberLast4 || '';
+  if (typeof inBank.accountNumber === 'string' && !isMaskedPlaceholder(inBank.accountNumber)) {
+    const cleanAcc = inBank.accountNumber.trim();
+    accountNumberEnc = cleanAcc ? encryptSecret(cleanAcc) : '';
+    accountNumberLast4 = cleanAcc.slice(-4);
+  }
+
+  const rawRoute = inBank.routingCode ?? inBank.ifsc;
+  let routingCodeEnc = existingBank.routingCodeEnc || '';
+  let routingCodeLast4 = existingBank.routingCodeLast4 || '';
+  if (typeof rawRoute === 'string' && !isMaskedPlaceholder(rawRoute)) {
+    const cleanRoute = rawRoute.trim().toUpperCase();
+    routingCodeEnc = cleanRoute ? encryptSecret(cleanRoute) : '';
+    routingCodeLast4 = cleanRoute.slice(-4);
+  }
+
+  return {
+    accountHolderName: (inBank.accountHolderName || '').trim(),
+    bankName: (inBank.bankName || '').trim(),
+    branchName: (inBank.branchName || '').trim(),
+    upiId: (inBank.upiId || '').trim(),
+    accountNumberEnc,
+    accountNumberLast4,
+    routingCodeEnc,
+    routingCodeLast4,
+  };
+}
+
 function sanitiseVendorForResponse(v) {
   const bank = v.bankDetails || {};
   const accEnc = bank.accountNumberEnc || '';
   const routeEnc = bank.routingCodeEnc || '';
   const accLast4 = bank.accountNumberLast4 || '';
   const routeLast4 = bank.routingCodeLast4 || '';
+  const rawRoute = bank.routingCode || bank.ifsc || '';
   return {
     ...v,
     bankDetails: {
       accountHolderName: bank.accountHolderName || '',
       bankName: bank.bankName || '',
-      accountNumberMasked: accEnc ? `••••••••${accLast4}` : (bank.accountNumber ? maskSecret(bank.accountNumber) : ''),
-      routingCodeMasked: routeEnc ? `••••${routeLast4}` : (bank.routingCode ? maskSecret(bank.routingCode) : ''),
-      hasAccountNumber: !!(accEnc || bank.accountNumber),
-      hasRoutingCode: !!(routeEnc || bank.routingCode),
+      branchName: bank.branchName || '',
+      upiId: bank.upiId || '',
+      accountNumberMasked: accEnc ? `••••••••${accLast4}` : (bank.accountNumber ? maskSecret(bank.accountNumber) : (bank.accountNumberMasked || '')),
+      routingCodeMasked: routeEnc ? `••••${routeLast4}` : (rawRoute ? maskSecret(rawRoute) : (bank.routingCodeMasked || '')),
+      hasAccountNumber: !!(accEnc || bank.accountNumber || bank.hasAccountNumber),
+      hasRoutingCode: !!(routeEnc || rawRoute || bank.hasRoutingCode),
     },
   };
 }
@@ -842,39 +875,12 @@ app.post('/api/vendors', (req, res) => {
     }
     if (!incoming.id) incoming.id = 'vnd_' + Date.now();
     const vendorsDir = path.join(DATA_DIR, 'vendors');
-    if (!fs.existsSync(vendorsDir)) fs.mkdirSync(vendorsDir, { recursive: true });
+    if (!fs.existsSync(vendorsDir)) makeDir(vendorsDir);
     const filePath = path.join(vendorsDir, safeFileName(incoming.id) + '.json');
     const existing = readJSON(filePath, null);
-    const existingBank = existing?.bankDetails || {};
-    const inBank = incoming.bankDetails || {};
-
-    // Preserve existing encrypted secrets if the UI didn't modify the masked field
-    let accountNumberEnc = existingBank.accountNumberEnc || '';
-    let accountNumberLast4 = existingBank.accountNumberLast4 || '';
-    if (typeof inBank.accountNumber === 'string' && !isMaskedPlaceholder(inBank.accountNumber)) {
-      const cleanAcc = inBank.accountNumber.trim();
-      accountNumberEnc = cleanAcc ? encryptSecret(cleanAcc) : '';
-      accountNumberLast4 = cleanAcc.slice(-4);
-    }
-
-    let routingCodeEnc = existingBank.routingCodeEnc || '';
-    let routingCodeLast4 = existingBank.routingCodeLast4 || '';
-    if (typeof inBank.routingCode === 'string' && !isMaskedPlaceholder(inBank.routingCode)) {
-      const cleanRoute = inBank.routingCode.trim().toUpperCase();
-      routingCodeEnc = cleanRoute ? encryptSecret(cleanRoute) : '';
-      routingCodeLast4 = cleanRoute.slice(-4);
-    }
-
     const vendorToStore = {
       ...incoming,
-      bankDetails: {
-        accountHolderName: (inBank.accountHolderName || '').trim(),
-        bankName: (inBank.bankName || '').trim(),
-        accountNumberEnc,
-        accountNumberLast4,
-        routingCodeEnc,
-        routingCodeLast4,
-      },
+      bankDetails: sanitiseVendorBankForStorage(incoming.bankDetails || {}, existing?.bankDetails || {}),
     };
     writeJSON(filePath, vendorToStore);
     res.json({ success: true, id: vendorToStore.id, vendor: sanitiseVendorForResponse(vendorToStore) });
@@ -1243,7 +1249,7 @@ app.delete('/api/debit-notes/:id', (req, res) => {
 // kept per business (ownerGstin / ownerName, as purchases are). A bill keeps
 // its own copy of the supplier's details, so deleting one changes no bill.
 app.get('/api/suppliers', (req, res) => {
-  const list = readAllFromDir('suppliers');
+  const list = readAllFromDir('suppliers').map(sanitiseVendorForResponse);
   list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }));
   res.json(list);
 });
@@ -1260,8 +1266,13 @@ app.post('/api/suppliers', (req, res) => {
   const dir = path.join(DATA_DIR, 'suppliers');
   const filePath = path.join(dir, safeFileName(sup.id) + '.json');
   if (!isPathInside(filePath, dir)) return errRes(res, 400, 'invalid-path');
-  writeJSON(filePath, sup);
-  res.json({ success: true, id: sup.id });
+  const existing = readJSON(filePath, null);
+  const supplierToStore = {
+    ...sup,
+    bankDetails: sanitiseVendorBankForStorage(sup.bankDetails || {}, existing?.bankDetails || {}),
+  };
+  writeJSON(filePath, supplierToStore);
+  res.json({ success: true, id: supplierToStore.id, supplier: sanitiseVendorForResponse(supplierToStore) });
 });
 
 app.delete('/api/suppliers/:id', (req, res) => {
@@ -2528,6 +2539,31 @@ const UPDATE_DOWNLOAD_URL = updateDownloadUrlFor(INSTALL_KIND);
 app.get('/api/version', (req, res) => {
   // Not the folder to a phone (it names the Windows user).
   res.json({ current: pkg.version, pid: process.pid, lockId: LOCK_ID, books: req.socket.encrypted ? undefined : APP_HOME });
+});
+
+app.get('/api/gstin/:gstin', async (req, res) => {
+  try {
+    let apiKey = process.env.GSTINAPI_KEY;
+    if (!apiKey) {
+      const envPath = path.join(__dirname, '.env');
+      if (fs.existsSync(envPath)) {
+        const line = fs.readFileSync(envPath, 'utf8')
+          .split(/\r?\n/)
+          .find((l) => l.trim().startsWith('GSTINAPI_KEY='));
+        if (line) apiKey = line.slice(line.indexOf('=') + 1).trim();
+      }
+    }
+    const { checkGstinRateLimit, lookupGstin } = await import('./lib/gstinLookup.js');
+    const limit = checkGstinRateLimit(req);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSec));
+      return res.status(429).json({ success: false, error: 'Too many GSTIN verification requests. Please wait a moment and try again.' });
+    }
+    const result = await lookupGstin(req.params.gstin, { apiKey });
+    return res.status(result.status).json(result.body);
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || 'GSTIN verification failed.' });
+  }
 });
 
 // v1.10.83 - the browser's Problem log copies each entry here, so errors.log

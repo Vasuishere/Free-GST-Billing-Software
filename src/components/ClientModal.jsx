@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
-import { X } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { X, ShieldCheck } from 'lucide-react';
 import { getCountryConfig, getStatesForCountry, validateTaxId, detectCountryFromBrowser, getCountriesForRegion, PAPER_SIZES, decodeGstin, COUNTRIES, localToday, isModuleEnabled } from '../utils';
+import { verifyGstinRemote, normalizeGstinInput, isCheckableIndianGstin } from '../utils/gstinVerify';
 import { fyStartDate, openingFields } from '../utils/clientLedger';
 import { getRegionMode, activePriceLevels, getEnabledModules } from '../store';
 import { PriceLevelSelect } from './PriceLevelFields';
@@ -38,10 +39,20 @@ export default function ClientModal({ show, onClose, onSave, client, isEditing, 
   };
   const [form, setForm] = useState({ ...emptyForm });
   const [taxIdWarning, setTaxIdWarning] = useState('');
+  const [verifyingGstin, setVerifyingGstin] = useState(false);
+  const [gstinVerifyResult, setGstinVerifyResult] = useState(null);
   // v1.10.88 - closed for a new client; open when editing one that has any of them set.
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const gstinRunRef = useRef(0);
+  const verifiedGstinRef = useRef('');
+  const autoFilledNameRef = useRef('');
 
   useEffect(() => {
+    gstinRunRef.current += 1;
+    setVerifyingGstin(false);
+    setGstinVerifyResult(null);
+    autoFilledNameRef.current = '';
+    verifiedGstinRef.current = show && client && isEditing ? normalizeGstinInput(client.gstin) : '';
     if (show && client) {
       setForm({
         name: client.name || '', address: client.address || '', city: client.city || '',
@@ -78,6 +89,54 @@ export default function ClientModal({ show, onClose, onSave, client, isEditing, 
   const abroad = !!form.country && form.country !== (defaultCountry || 'India');
   const currencyCodes = [...new Set(COUNTRIES.map(c => c.currency))];
 
+  const runVerifyGstin = async (explicitGstin = null, { auto = false } = {}) => {
+    const gstin = normalizeGstinInput(explicitGstin ?? form.gstin);
+    if (auto && verifiedGstinRef.current === gstin) return;
+    if (!gstin) return;
+
+    const run = ++gstinRunRef.current;
+    verifiedGstinRef.current = gstin;
+    setVerifyingGstin(true);
+    setGstinVerifyResult(null);
+    setTaxIdWarning('');
+
+    const res = await verifyGstinRemote(gstin);
+    if (run !== gstinRunRef.current) return;
+    setVerifyingGstin(false);
+
+    if (!res.ok) {
+      if (res.transient) verifiedGstinRef.current = '';
+      setGstinVerifyResult({ ok: false, message: res.message });
+      return;
+    }
+
+    const f = res.fields;
+    let applied = false;
+    setForm((prev) => {
+      if (normalizeGstinInput(prev.gstin) !== gstin) return prev;
+      applied = true;
+      const canFillName = !prev.name?.trim() || prev.name.trim() === autoFilledNameRef.current;
+      const nextName = canFillName && f.name ? f.name : prev.name;
+      if (canFillName && f.name) autoFilledNameRef.current = f.name;
+      return {
+        ...prev,
+        gstin,
+        name: nextName,
+        address: f.address || prev.address || '',
+        city: f.city || prev.city || '',
+        pin: f.pin || prev.pin || '',
+        state: f.state || prev.state || '',
+        pan: f.pan || prev.pan || '',
+      };
+    });
+    if (!applied) return;
+    setGstinVerifyResult({
+      ok: true,
+      status: res.status,
+      message: res.message,
+    });
+  };
+
   // v1.10.68 (#68, idea from @deppen12) — a GSTIN already says which state the
   // client is registered in and carries a checksum, so fill the state in and
   // catch a typo here, offline. The state drives place of supply, so a wrong
@@ -86,17 +145,22 @@ export default function ClientModal({ show, onClose, onSave, client, isEditing, 
     const result = validateTaxId(form.country, form.gstin);
     setTaxIdWarning(result.ok ? '' : result.message);
     if (form.country !== 'India') return;
-    const decoded = decodeGstin(form.gstin);
+    const gstin = normalizeGstinInput(form.gstin);
+    const decoded = decodeGstin(gstin);
     if (!decoded) return;
     if (!decoded.checksumOk) {
       setTaxIdWarning('This GSTIN fails its own checksum — check for a typo.');
       return;
     }
-    if (!decoded.state) return;
-    if (!form.state?.trim()) {
-      setForm(prev => ({ ...prev, state: decoded.state }));
-    } else if (form.state.trim().toLowerCase() !== decoded.state.toLowerCase()) {
-      setTaxIdWarning(`This GSTIN is registered in ${decoded.state}, but the state says ${form.state}.`);
+    if (decoded.state) {
+      if (!form.state?.trim()) {
+        setForm(prev => ({ ...prev, state: decoded.state, pan: prev.pan || decoded.pan || '' }));
+      } else if (form.state.trim().toLowerCase() !== decoded.state.toLowerCase()) {
+        setTaxIdWarning(`This GSTIN is registered in ${decoded.state}, but the state says ${form.state}.`);
+      }
+    }
+    if (isCheckableIndianGstin(gstin) && verifiedGstinRef.current !== gstin && !verifyingGstin) {
+      runVerifyGstin(gstin, { auto: true });
     }
   };
 
@@ -121,13 +185,16 @@ export default function ClientModal({ show, onClose, onSave, client, isEditing, 
             <label className="form-label">Client / Business Name *</label>
             <input type="text" className="form-input" value={form.name} onChange={e => setForm(prev => ({ ...prev, name: e.target.value }))} placeholder="e.g. Acme Corp" />
           </div>
-          <div className="form-group" style={{ gridColumn: 'span 2' }}>
-            <label className="form-label">Address</label>
-            <input type="text" className="form-input" value={form.address} onChange={e => setForm(prev => ({ ...prev, address: e.target.value }))} placeholder="Street address, locality" />
-          </div>
           <div className="form-group">
             <label className="form-label">Country</label>
-            <select className="form-input" value={form.country} onChange={e => setForm(prev => ({ ...prev, country: e.target.value, state: '' }))}>
+            <select className="form-input" value={form.country} onChange={e => {
+              gstinRunRef.current += 1;
+              verifiedGstinRef.current = '';
+              setVerifyingGstin(false);
+              setGstinVerifyResult(null);
+              setTaxIdWarning('');
+              setForm(prev => ({ ...prev, country: e.target.value, state: '' }));
+            }}>
               {(() => {
                 const visible = getCountriesForRegion(getRegionMode());
                 const out = [];
@@ -137,6 +204,63 @@ export default function ClientModal({ show, onClose, onSave, client, isEditing, 
                 return out.concat(visible.map(c => <option key={c.code} value={c.name}>{c.name}</option>));
               })()}
             </select>
+          </div>
+          <div className="form-group">
+            <label className="form-label">{abroad ? `${cc.taxIdLabel} (optional)` : cc.taxIdLabel}</label>
+            <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+              <input type="text" className="form-input"
+                style={{ minWidth: 0, flex: 1, ...(taxIdWarning ? { borderColor: '#f59e0b' } : {}) }}
+                value={form.gstin}
+                onChange={e => {
+                  const next = e.target.value.toUpperCase();
+                  gstinRunRef.current += 1;
+                  setVerifyingGstin(false);
+                  setGstinVerifyResult(null);
+                  setTaxIdWarning('');
+                  setForm(prev => ({ ...prev, gstin: next }));
+                  const norm = normalizeGstinInput(next);
+                  if (form.country === 'India' && norm.length === 15) {
+                    const decoded = decodeGstin(norm);
+                    if (decoded && !decoded.checksumOk) {
+                      setTaxIdWarning('This GSTIN fails its own checksum — check for a typo.');
+                    } else if (isCheckableIndianGstin(norm) && verifiedGstinRef.current !== norm) {
+                      runVerifyGstin(norm, { auto: true });
+                    }
+                  }
+                }}
+                onBlur={handleTaxIdBlur}
+                placeholder={cc.taxIdPlaceholder} maxLength={20} />
+              {form.country === 'India' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => runVerifyGstin()}
+                  disabled={verifyingGstin || !form.gstin.trim()}
+                  title="Verify GSTIN and auto-fill client name, address, city, PIN, state & PAN"
+                  style={{ whiteSpace: 'nowrap', padding: '0.45rem 0.7rem', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                >
+                  <ShieldCheck size={14} />
+                  {verifyingGstin ? 'Checking…' : 'Verify'}
+                </button>
+              )}
+            </div>
+            {gstinVerifyResult && (
+              <small style={{
+                color: gstinVerifyResult.ok
+                  ? (gstinVerifyResult.status === 'Active' ? '#059669' : '#d97706')
+                  : '#dc2626',
+                fontSize: '0.72rem',
+                display: 'block',
+                marginTop: '0.2rem',
+              }}>
+                {gstinVerifyResult.ok ? '✓ ' : '⚠ '}{gstinVerifyResult.message}
+              </small>
+            )}
+            {taxIdWarning && <small style={{ color: '#d97706', fontSize: '0.7rem', display: 'block', marginTop: '0.2rem' }}>⚠ {taxIdWarning}</small>}
+          </div>
+          <div className="form-group" style={{ gridColumn: 'span 2' }}>
+            <label className="form-label">Address</label>
+            <input type="text" className="form-input" value={form.address} onChange={e => setForm(prev => ({ ...prev, address: e.target.value }))} placeholder="Street address, locality" />
           </div>
           <div className="form-group">
             <label className="form-label">City</label>
@@ -156,16 +280,6 @@ export default function ClientModal({ show, onClose, onSave, client, isEditing, 
             ) : (
               <input type="text" className="form-input" value={form.state} onChange={e => setForm(prev => ({ ...prev, state: e.target.value }))} placeholder={cc.stateLabel} />
             )}
-          </div>
-          <div className="form-group">
-            <label className="form-label">{abroad ? `${cc.taxIdLabel} (optional)` : cc.taxIdLabel}</label>
-            <input type="text" className="form-input"
-              style={taxIdWarning ? { borderColor: '#f59e0b' } : undefined}
-              value={form.gstin}
-              onChange={e => { setForm(prev => ({ ...prev, gstin: e.target.value.toUpperCase() })); if (taxIdWarning) setTaxIdWarning(''); }}
-              onBlur={handleTaxIdBlur}
-              placeholder={cc.taxIdPlaceholder} maxLength={20} />
-            {taxIdWarning && <small style={{ color: '#d97706', fontSize: '0.7rem', display: 'block', marginTop: '0.2rem' }}>⚠ {taxIdWarning}</small>}
           </div>
           <div className="form-group">
             <label className="form-label">Email</label>

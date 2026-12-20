@@ -45,12 +45,14 @@ function maskVal(val) {
 function sanitiseVendor(v) {
   const b = v?.bankDetails || {};
   const acc = b.accountNumber || '';
-  const route = b.routingCode || '';
+  const route = b.routingCode || b.ifsc || '';
   return {
     ...v,
     bankDetails: {
       accountHolderName: b.accountHolderName || '',
       bankName: b.bankName || '',
+      branchName: b.branchName || '',
+      upiId: b.upiId || '',
       accountNumberMasked: acc ? maskVal(acc) : (b.accountNumberMasked || ''),
       routingCodeMasked: route ? maskVal(route) : (b.routingCodeMasked || ''),
       hasAccountNumber: !!(acc || b.hasAccountNumber),
@@ -60,7 +62,7 @@ function sanitiseVendor(v) {
 }
 
 const COLLECTIONS = new Set([
-  'bills', 'clients', 'vendors', 'templates', 'products', 'expenses',
+  'bills', 'clients', 'vendors', 'suppliers', 'templates', 'products', 'expenses',
   'recurring', 'receipts', 'profiles', 'purchases', 'productions',
   'purchase-orders', 'cash-book', 'debit-notes', 'bank-statements', 'stock-adjustments', 'inquiries',
 ]);
@@ -193,7 +195,7 @@ export async function browserApiFetch(url, options = {}) {
   if (COLLECTIONS.has(col)) {
     const list = readKey(`col:${col}`, []);
     if (method === 'GET') {
-      if (col === 'vendors') return list.map(sanitiseVendor);
+      if (col === 'vendors' || col === 'suppliers') return list.map(sanitiseVendor);
       return list;
     }
     if (method === 'POST') {
@@ -234,20 +236,42 @@ export async function browserApiFetch(url, options = {}) {
       if (col === 'bills' && idx >= 0 && params.get('overwrite') !== '1' && params.get('overwrite') !== 'true') {
         // Allow normal saves
       }
-      if (col === 'vendors' && idx >= 0) {
-        const prevBank = list[idx].bankDetails || {};
+      if (col === 'vendors') {
+        const prevBank = idx >= 0 ? (list[idx].bankDetails || {}) : {};
         const inBank = item.bankDetails || {};
+        const inRoute = inBank.routingCode || inBank.ifsc || '';
         item.bankDetails = {
           accountHolderName: inBank.accountHolderName || '',
           bankName: inBank.bankName || '',
+          branchName: inBank.branchName || '',
+          upiId: inBank.upiId || '',
           accountNumber: inBank.accountNumber && !String(inBank.accountNumber).includes('•') ? inBank.accountNumber : (prevBank.accountNumber || ''),
-          routingCode: inBank.routingCode && !String(inBank.routingCode).includes('•') ? inBank.routingCode : (prevBank.routingCode || ''),
+          routingCode: inRoute && !String(inRoute).includes('•') ? inRoute : (prevBank.routingCode || prevBank.ifsc || ''),
+        };
+      }
+      if (col === 'suppliers') {
+        const prevBank = idx >= 0 ? (list[idx].bankDetails || {}) : {};
+        const inBank = item.bankDetails || {};
+        const rawAcc = String(inBank.accountNumber || '').trim();
+        const rawRoute = String(inBank.routingCode || inBank.ifsc || '').trim();
+        const keepPrevAcc = !rawAcc || rawAcc.includes('•');
+        const keepPrevRoute = !rawRoute || rawRoute.includes('•');
+        item.bankDetails = {
+          accountHolderName: (inBank.accountHolderName || '').trim(),
+          bankName: (inBank.bankName || '').trim(),
+          branchName: (inBank.branchName || '').trim(),
+          upiId: (inBank.upiId || '').trim(),
+          accountNumberMasked: rawAcc ? (keepPrevAcc ? (prevBank.accountNumberMasked || rawAcc) : maskVal(rawAcc)) : '',
+          routingCodeMasked: rawRoute ? (keepPrevRoute ? (prevBank.routingCodeMasked || rawRoute) : maskVal(rawRoute)) : '',
+          hasAccountNumber: !!(rawAcc && (!keepPrevAcc || prevBank.hasAccountNumber)),
+          hasRoutingCode: !!(rawRoute && (!keepPrevRoute || prevBank.hasRoutingCode)),
         };
       }
       if (idx >= 0) list[idx] = item;
       else list.unshift(item);
       writeKey(`col:${col}`, list);
       if (col === 'vendors') return { success: true, id: item.id, vendor: sanitiseVendor(item) };
+      if (col === 'suppliers') return { success: true, id: item.id, supplier: sanitiseVendor(item) };
       if (col === 'products') return { success: true, id: item.id, materialId: item.materialId };
       return { success: true, id: item.id };
     }

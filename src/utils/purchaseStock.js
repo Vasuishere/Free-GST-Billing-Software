@@ -10,7 +10,7 @@ import { baseQty, lineFactor, roundQty } from '../utils.js';
 import { purchaseUnitCost } from './purchaseOrders.js';
 import { isTwoBPlaceholder } from './gstr2bBill.js';
 import { findByBarcode } from './barcode.js';
-import { materialIdForProduct } from './materialId.js';
+import { findProductByMaterialId } from './materialId.js';
 
 // "  Blue   Pen " and "blue pen" are the same product.
 export const productKey = (name) => String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -26,7 +26,7 @@ export function findLineProduct(products, line) {
   return list.find((p) => productKey(p.name) === key)
     || findByBarcode(list, line?.barcode)
     || findByBarcode(list, line?.name)
-    || list.find((p) => productKey(materialIdForProduct(p)) === key)
+    || findProductByMaterialId(list, line?.name)
     || null;
 }
 

@@ -291,6 +291,19 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
   // working without a data migration.
   const [editingAccount, setEditingAccount] = useState(null);
   const [accountUpiWarning, setAccountUpiWarning] = useState('');
+  const [profileUpiWarning, setProfileUpiWarning] = useState('');
+
+  const persistUpiDisplayOn = async () => {
+    try {
+      const raw = localStorage.getItem('freegstbill_invoiceOptions');
+      const opts = raw ? JSON.parse(raw) : {};
+      opts.showUPI = true;
+      localStorage.setItem('freegstbill_invoiceOptions', JSON.stringify(opts));
+      const serverOpts = await getInvoiceDisplayOptions().catch(() => null);
+      const merged = { ...(serverOpts || {}), ...opts };
+      saveInvoiceDisplayOptions(merged).catch(() => { /* non-blocking */ });
+    } catch { /* localStorage full or blocked */ }
+  };
 
   // v1.10.89 (#151) - answers whether it was saved; the callers said "Account
   // added" even when the save failed, and the rest of the app (a new invoice)
@@ -301,6 +314,7 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
     // current default account's details, and the existing flat-field code
     // paths (e.g. legacy fallback in InvoicePreview) continue to work.
     const def = nextAccounts.find(a => a.isDefault) || nextAccounts[0];
+    const prevSaved = savedProfileRef.current ? JSON.parse(savedProfileRef.current) : profile;
     const changes = {
       paymentAccounts: nextAccounts,
       ...(def ? {
@@ -308,7 +322,7 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
         accountNumber: def.accountNumber || '',
         ifsc: def.ifsc || '',
         swift: def.swift || '',
-        upiId: def.upiId || '',
+        upiId: (def.upiId || '').trim() || (prevSaved?.upiId || '').trim() || '',
       } : {}),
     };
     // Only the accounts are saved: a GSTIN or name typed above and not saved
@@ -328,6 +342,9 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
     }
     markProfileSaved(next);
     setProfile((prev) => ({ ...prev })); // what is still unsaved counts again
+    if (nextAccounts.some(a => a?.upiId?.trim() && a.isActive !== false)) {
+      persistUpiDisplayOn();
+    }
     if (next.businessName?.trim()) await onSaved?.(next);
     return true;
   };
@@ -336,7 +353,10 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
     const fresh = createEmptyAccount();
     const existing = getPaymentAccounts(profile);
     // First account auto-marks Primary so the user never sees a "no default" state.
-    if (existing.length === 0) fresh.isDefault = true;
+    if (existing.length === 0) {
+      fresh.isDefault = true;
+      if ((profile.upiId || '').trim()) fresh.upiId = profile.upiId.trim();
+    }
     setEditingAccount(fresh);
     setAccountUpiWarning('');
   };
@@ -455,22 +475,40 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
     })) return false;
     try {
       setSaving(true);
-      await saveProfile(profile);
+      const cleanUpi = (profile.upiId || '').trim();
+      const prevSaved = savedProfileRef.current ? JSON.parse(savedProfileRef.current) : activeBusiness;
+      const prevUpi = (prevSaved?.upiId || '').trim();
+      let nextAccounts = profile.paymentAccounts;
+      if (Array.isArray(nextAccounts) && nextAccounts.length > 0 && cleanUpi !== prevUpi) {
+        const defIdx = nextAccounts.findIndex(a => a?.isDefault);
+        const targetIdx = defIdx >= 0 ? defIdx : 0;
+        const targetAcc = nextAccounts[targetIdx];
+        if (targetAcc && (!(targetAcc.upiId || '').trim() || (targetAcc.upiId || '').trim() === prevUpi)) {
+          nextAccounts = nextAccounts.map((a, i) => (i === targetIdx ? { ...a, upiId: cleanUpi } : a));
+        }
+      }
+      const profileToSave = {
+        ...profile,
+        upiId: cleanUpi,
+        ...(nextAccounts !== profile.paymentAccounts ? { paymentAccounts: nextAccounts } : {}),
+      };
+      await saveProfile(profileToSave);
+      setProfile(profileToSave);
       // v1.10.79 (#95) - saved under a new GSTIN or name: its own numbering follows.
       const oldKey = businessKeyOf(activeBusiness);
-      const newKey = businessKeyOf(profile);
+      const newKey = businessKeyOf(profileToSave);
       if (oldKey && newKey && oldKey !== newKey) await renameNumberSeries(oldKey, newKey).catch(() => {});
       // v1.10.89 (#279) - and its type, features, print style and terms.
       // Kept only while the settings in use are its own (the menu can have
       // opened another business since this form was loaded).
-      await takeSettingsOf(profile, { keep: !!oldKey && liveBusiness() === oldKey, fresh: !oldKey });
+      await takeSettingsOf(profileToSave, { keep: !!oldKey && liveBusiness() === oldKey, fresh: !oldKey });
       // Its entry in Your businesses goes along with a corrected GSTIN or name
       // (not when both changed: that is another business typed over this one).
       const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
-      if (oldKey && newKey && oldKey !== newKey && (same(profile.businessName, activeBusiness?.businessName) || same(profile.gstin, activeBusiness?.gstin))) {
+      if (oldKey && newKey && oldKey !== newKey && (same(profileToSave.businessName, activeBusiness?.businessName) || same(profileToSave.gstin, activeBusiness?.gstin))) {
         const list = await getAllProfiles().catch(() => []);
         const entry = copyOfBusiness(list, activeBusiness);
-        if (entry && !copyOfBusiness(list, profile)) await saveBusinessProfile({ ...profile, id: entry.id });
+        if (entry && !copyOfBusiness(list, profileToSave)) await saveBusinessProfile({ ...profileToSave, id: entry.id });
         loadBusinessProfiles();
       }
       // v1.10.83 (#112) - and its cost centres.
@@ -479,31 +517,14 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
           .then((list) => list.some((c) => c.business === oldKey) && saveCostCentres(rekeyCentres(list, oldKey, newKey)))
           .catch(() => {});
       }
-      // v1.10.16 — reported: "uploaded logo and saved but it's not showing on
-      // invoice". Root cause was a stale `freegstbill_invoiceOptions.showLogo`
-      // in localStorage from before the upload — DEFAULT_OPTIONS has it true,
-      // but a false persisted from an earlier state kept it hidden even after
-      // the upload. Now: whenever the user saves a profile that has a logo,
-      // we force `showLogo: true` in the persisted invoice options. Same for
-      // signature. Users who consciously want to hide the logo can still
-      // uncheck it in the Customize panel — this fix only rescues the
-      // silent-fail case.
-      //
-      // v1.10.36 — Reported again: "not able to set logo it show nothing
-      // after saving". Root cause of the recurrence: v1.10.16 only wrote
-      // to localStorage, but InvoiceGenerator fetches display options
-      // from the SERVER on mount (see line ~631) and merges those over
-      // the localStorage value. So a stale server-side `showLogo:false`
-      // kept overriding the local override. Fix: PUSH the updated
-      // display options to the server too — one API call keeps both
-      // stores in sync. Non-blocking (.catch()) so a slow server
-      // doesn't delay the "Profile saved" toast.
-      if (profile.logo || profile.signature) {
+      const hasAnyUpi = !!(cleanUpi || (Array.isArray(profileToSave.paymentAccounts) && profileToSave.paymentAccounts.some(a => a?.upiId?.trim() && a.isActive !== false)));
+      if (profileToSave.logo || profileToSave.signature || hasAnyUpi) {
         try {
           const raw = localStorage.getItem('freegstbill_invoiceOptions');
           const opts = raw ? JSON.parse(raw) : {};
-          if (profile.logo) opts.showLogo = true;
-          if (profile.signature) opts.showSignature = true;
+          if (profileToSave.logo) opts.showLogo = true;
+          if (profileToSave.signature) opts.showSignature = true;
+          if (hasAnyUpi) opts.showUPI = true;
           localStorage.setItem('freegstbill_invoiceOptions', JSON.stringify(opts));
           // Also sync to server so InvoiceGenerator's mount-load doesn't
           // overwrite our fix with a stale server-side value.
@@ -514,10 +535,10 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
           } catch { /* server unreachable — localStorage still updated */ }
         } catch { /* localStorage full or blocked — skip */ }
       }
-      if (onSaved) await onSaved(profile);
+      if (onSaved) await onSaved(profileToSave);
       // v1.10.55 (#43) — mark this state as the persisted baseline so the
       // unsaved-changes bar disappears.
-      markProfileSaved(profile);
+      markProfileSaved(profileToSave);
       toast('Business details saved!', 'success');
       return true;
     } catch { toast('Could not save the business details', 'error'); return false; }
@@ -1296,6 +1317,24 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
                 <label className="form-label">Phone</label>
                 <input type="text" name="phone" className="form-input" value={profile.phone} onChange={handleChange} />
               </div>
+              {(profile.country || 'India') === 'India' && (
+                <div className="form-group">
+                  <label className="form-label" htmlFor="business-upi">UPI ID (for invoice QR code)</label>
+                  <input id="business-upi" type="text" name="upiId" className="form-input"
+                    style={profileUpiWarning ? { borderColor: '#f59e0b' } : undefined}
+                    value={profile.upiId || ''}
+                    onChange={(e) => { handleChange(e); if (profileUpiWarning) setProfileUpiWarning(''); }}
+                    onBlur={() => {
+                      const v = (profile.upiId || '').trim();
+                      setProfileUpiWarning(v && !isValidUpiId(v) ? "Doesn't look like a UPI ID. Expected like merchant@hdfcbank or 9876543210@paytm." : '');
+                    }}
+                    placeholder="e.g. yourbusiness@hdfcbank" />
+                  <small style={{ color: 'var(--text-muted)', fontSize: '0.7rem', display: 'block', marginTop: '0.2rem' }}>
+                    Printed as a Scan &amp; Pay UPI QR code on Tax Invoices and Pro Forma Invoices.
+                  </small>
+                  {profileUpiWarning && <small style={{ color: '#d97706', fontSize: '0.7rem', display: 'block', marginTop: '0.2rem' }}>⚠ {profileUpiWarning}</small>}
+                </div>
+              )}
               {/* #241 - multiple dispatch / warehouse addresses for e-way bills (Dispatch From). */}
               {(profile.country || 'India') === 'India' && (() => {
                 const dispatchList = getDispatchAddresses(profile);

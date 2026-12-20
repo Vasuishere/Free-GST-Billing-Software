@@ -1397,10 +1397,20 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
     return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   }, [products, purchases]);
   // v1.10.86 - the names for the item boxes' suggestion lists (ComboInput), and the units on an order.
-  const itemNames = useMemo(() => [
-    ...itemHistory.map(i => i.name),
-    ...products.map((product) => ({ value: materialIdForProduct(product), label: product.name })),
-  ], [itemHistory, products]);
+  const itemNames = useMemo(() => {
+    const midCounts = new Map();
+    for (const product of products) {
+      const mid = materialIdForProduct(product);
+      if (mid) midCounts.set(mid, (midCounts.get(mid) || 0) + 1);
+    }
+    return [
+      ...itemHistory.map(i => i.name),
+      ...products.map((product) => {
+        const mid = materialIdForProduct(product);
+        return { value: mid && midCounts.get(mid) === 1 ? mid : product.name, label: product.name };
+      }),
+    ];
+  }, [itemHistory, products]);
   const unitNames = getAllUnits().map(u => u.label);
 
   const updateField = (field, value) => setForm(prev => ({ ...prev, [field]: value }));

@@ -18,12 +18,14 @@ function maskVal(val) {
 function sanitiseVendor(v) {
   const b = v?.bankDetails || {};
   const acc = b.accountNumber || '';
-  const route = b.routingCode || '';
+  const route = b.routingCode || b.ifsc || '';
   return {
     ...v,
     bankDetails: {
       accountHolderName: b.accountHolderName || '',
       bankName: b.bankName || '',
+      branchName: b.branchName || '',
+      upiId: b.upiId || '',
       accountNumberMasked: acc ? maskVal(acc) : (b.accountNumberMasked || ''),
       routingCodeMasked: route ? maskVal(route) : (b.routingCodeMasked || ''),
       hasAccountNumber: !!(acc || b.hasAccountNumber),
@@ -383,20 +385,26 @@ export async function supabaseApiFetch(url, options = {}) {
           item.materialId = materialId;
         }
       }
-      if (col === 'vendors' && item.id) {
-        const { data: existing } = await supabase
-          .from('vendors')
-          .select('bank_details')
-          .eq('company_id', companyId)
-          .eq('id', item.id)
-          .maybeSingle();
-        const prevBank = existing?.bank_details || {};
+      if (col === 'vendors') {
+        let prevBank = {};
+        if (item.id) {
+          const { data: existing } = await supabase
+            .from('vendors')
+            .select('bank_details')
+            .eq('company_id', companyId)
+            .eq('id', item.id)
+            .maybeSingle();
+          prevBank = existing?.bank_details || {};
+        }
         const inBank = item.bankDetails || {};
+        const inRoute = inBank.routingCode || inBank.ifsc || '';
         item.bankDetails = {
           accountHolderName: inBank.accountHolderName || '',
           bankName: inBank.bankName || '',
+          branchName: inBank.branchName || '',
+          upiId: inBank.upiId || '',
           accountNumber: inBank.accountNumber && !String(inBank.accountNumber).includes('•') ? inBank.accountNumber : (prevBank.accountNumber || ''),
-          routingCode: inBank.routingCode && !String(inBank.routingCode).includes('•') ? inBank.routingCode : (prevBank.routingCode || ''),
+          routingCode: inRoute && !String(inRoute).includes('•') ? inRoute : (prevBank.routingCode || prevBank.ifsc || ''),
         };
       }
       const row = toRow(col, item, companyId, userId);

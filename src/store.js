@@ -571,19 +571,30 @@ export const getAllProducts = async () => {
   if (!productMaterialIdMigration) {
     productMaterialIdMigration = (async () => {
       const seen = new Set();
+      let repaired = false;
       for (const product of products) {
         const materialId = materialIdForProduct(product);
         if (materialId && !seen.has(materialId)) {
           seen.add(materialId);
           continue;
         }
-        const saved = await apiFetch(`${API}/products/${encodeURIComponent(product.id)}/material-id`, { method: 'POST' });
-        seen.add(saved.materialId);
+        try {
+          const saved = await apiFetch(`${API}/products/${encodeURIComponent(product.id)}/material-id`, { method: 'POST' });
+          if (saved?.materialId) {
+            seen.add(saved.materialId);
+            repaired = true;
+          }
+        } catch {
+          // Optional server/RPC migration failed (e.g. RPC not installed in Supabase yet);
+          // keep returning products rather than breaking PO import / Dashboard / Settings.
+          return false;
+        }
       }
+      return repaired;
     })().finally(() => { productMaterialIdMigration = null; });
   }
-  await productMaterialIdMigration;
-  return apiFetch(`${API}/products`);
+  const repaired = await productMaterialIdMigration;
+  return repaired ? apiFetch(`${API}/products`) : products;
 };
 
 export const saveProduct = async (product) => {

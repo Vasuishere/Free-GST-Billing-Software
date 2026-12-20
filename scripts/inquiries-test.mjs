@@ -284,4 +284,38 @@ const poAlpha = poLinesFromInquiry(poInquiry, [], 'Alpha Traders');
 assert.equal(poAlpha.appliedVendorName, 'Alpha Traders');
 assert.deepEqual(poAlpha.items.map((it) => it.rate), [120, 250]);
 
+// Numeric HSN from Excel normalizes to string in PO form items
+const numericHsnInquiry = {
+  id: 'inq-num-hsn',
+  requisitionNumber: '7912346399',
+  items: [{ id: 'nh1', itemName: 'Steel Structure', hsn: 7308, quantity: 5, unit: 'pcs' }],
+  vendorQuotes: [],
+};
+const poNumHsn = poLinesFromInquiry(numericHsnInquiry, []);
+assert.equal(typeof poNumHsn.items[0].hsn, 'string');
+assert.equal(poNumHsn.items[0].hsn, '7308');
+
+// browserApiFetch suppliers omits plaintext accountNumber and preserves branchName/upiId
+const savedSup = await browserApiFetch('/api/suppliers', {
+  method: 'POST',
+  body: JSON.stringify({
+    name: 'Test Metal Works',
+    bankDetails: {
+      accountHolderName: 'Test Metal Works',
+      bankName: 'HDFC',
+      branchName: 'Ankleshwar GIDC',
+      accountNumber: '123456789012',
+      routingCode: 'HDFC0001234',
+      upiId: 'test@hdfcbank',
+    },
+  }),
+});
+assert.equal(savedSup.supplier.bankDetails.accountNumber, undefined);
+assert.equal(savedSup.supplier.bankDetails.accountNumberMasked, '••••••••9012');
+assert.equal(savedSup.supplier.bankDetails.branchName, 'Ankleshwar GIDC');
+assert.equal(savedSup.supplier.bankDetails.upiId, 'test@hdfcbank');
+const supList = await browserApiFetch('/api/suppliers');
+assert.equal(supList[0].bankDetails.accountNumber, undefined);
+assert.equal(supList[0].bankDetails.accountNumberMasked, '••••••••9012');
+
 console.log('inquiries-test: all assertions passed');
