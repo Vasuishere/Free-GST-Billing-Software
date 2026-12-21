@@ -16,7 +16,7 @@
  *
  * Pure: no React, no storage, so the server checks with the same rules.
  */
-import { purchaseTotals } from './purchaseOrders.js';
+import { purchaseTotals, poStatus } from './purchaseOrders.js';
 
 export const PURCHASE_PAYMENT_MODES = [
   ['neft', 'NEFT'], ['rtgs', 'RTGS'], ['imps', 'IMPS'], ['upi', 'UPI'],
@@ -114,6 +114,44 @@ export function validatePurchasePayments(p) {
   const paid = purchasePaid(p), owed = purchaseOwed(p);
   if (paid > owed + OVERPAY_SLACK) return `Payments of ${paid.toFixed(2)} are more than the ${owed.toFixed(2)} this bill comes to`;
   return '';
+}
+
+// Purchase order payment status: a purchase order cannot be marked 'Paid'
+// until the order is fully completed (status === 'received') and all of its
+// linked purchase bills are paid in full.
+export function poPaymentSummary(po, purchases) {
+  const orderStatus = poStatus(po, purchases);
+  if (orderStatus === 'cancelled') {
+    return { status: 'Cancelled', label: 'Cancelled', paid: 0, billed: 0, pendingCompletion: false };
+  }
+  const linkedBills = (purchases || []).filter((b) => po?.id && b?.fromPo === po.id && b?.status !== 'cancelled');
+  const paid = r2(linkedBills.reduce((s, b) => s + purchasePaid(b), 0));
+  const billed = r2(linkedBills.reduce((s, b) => s + purchaseOwed(b), 0));
+  const hasAnyPaid = paid > 0.005 || linkedBills.some((b) => {
+    const st = purchaseStatus(b);
+    return st === 'Paid' || st === 'Partial';
+  });
+  const pendingCompletion = orderStatus !== 'received';
+  if (pendingCompletion) {
+    return {
+      status: hasAnyPaid ? 'Partial' : 'Unpaid',
+      label: hasAnyPaid ? 'Partly paid' : 'Unpaid',
+      paid,
+      billed,
+      pendingCompletion: true,
+    };
+  }
+  const allBillsPaid = linkedBills.length > 0 && linkedBills.every((b) => purchaseStatus(b) === 'Paid');
+  if (allBillsPaid) {
+    return { status: 'Paid', label: 'Paid', paid, billed, pendingCompletion: false };
+  }
+  return {
+    status: hasAnyPaid ? 'Partial' : 'Unpaid',
+    label: hasAnyPaid ? 'Partly paid' : 'Unpaid',
+    paid,
+    billed,
+    pendingCompletion: false,
+  };
 }
 
 // The bill with these payments, its paid amount and its status.

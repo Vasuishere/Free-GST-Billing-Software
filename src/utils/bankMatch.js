@@ -300,6 +300,7 @@ export const receiptForPayment = (bill, payment) => ({
   clientAddress: bill.data?.client?.address || '',
   amount: payment.amount,
   paymentMode: payment.mode,
+  ...(payment.accountId ? { accountId: payment.accountId } : {}),
   referenceNo: payment.reference || '',
   againstInvoice: bill.invoiceNumber || bill.id || '',
   note: payment.note || '',

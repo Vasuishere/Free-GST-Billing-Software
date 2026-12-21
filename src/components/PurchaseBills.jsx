@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
-import { ShoppingCart, Plus, Edit3, Trash2, Search, X, Save, Download, Wand2, Eye, ClipboardList, IndianRupee, RotateCcw, FileText, CheckCircle, UserPlus, ArrowLeft } from 'lucide-react';
+import { ShoppingCart, Plus, Edit3, Trash2, Search, X, Save, Download, Wand2, Eye, ClipboardList, IndianRupee, RotateCcw, FileText, UserPlus, ArrowLeft } from 'lucide-react';
 import HelpButton from './HelpButton';
 import PageHeader, { BarButton } from './PageHeader';
 import { getAllPurchases, savePurchase, deletePurchase, getAllProducts, saveProduct, getProfile, getEnabledModules, getAllPurchaseOrders, savePurchaseOrder, getNextPoNumber, getAllDebitNotes, saveDebitNote, getAllInquiries } from '../store';
@@ -14,16 +14,15 @@ import ActionsMenu from './ActionsMenu';
 import BulkCsvImport from './BulkCsvImport';
 import UnassignedBanner from './UnassignedBanner';
 import { getPrintSettings } from '../utils/printSettings';
-import { takeNewPurchase, NEW_PURCHASE_EVENT } from '../utils/newPurchase';
+import { takeNewPurchase, NEW_PURCHASE_EVENT, takeOpenPurchase, OPEN_PURCHASE_EVENT } from '../utils/newPurchase';
 import { toast } from './Toast';
 import { confirmAction, promptAction } from './ConfirmModal';
 import { useCostCentres } from './useCostCentres';
 import { CostCentreSelect, CostCentreFilter } from './CostCentrePicker';
 import { matchesCentre, centreFields } from '../utils/costCentres';
-import { PURCHASE_STATUS_LABEL, OVERPAY_SLACK, purchaseStatus, purchaseBalance, purchasePaid, purchaseOwed, purchaseRcmTax, hasPurchasePayments, withPurchasePayments, markPurchasePaid, markPurchaseUnpaid, purchasePaymentModeName, purchasePaymentDue, supplierOpeningDue } from '../utils/purchasePayments';
+import { PURCHASE_STATUS_LABEL, OVERPAY_SLACK, purchaseStatus, purchaseBalance, purchasePaid, purchaseOwed, purchaseRcmTax, hasPurchasePayments, withPurchasePayments, purchasePaymentModeName, purchasePaymentDue, supplierOpeningDue } from '../utils/purchasePayments';
 import PurchasePaymentModal from './PurchasePaymentModal';
 import DebitNotesList, { ReturnToSupplierModal } from './DebitNotes';
-import { askPaidMode } from './askPaidMode';
 // v1.10.88 - Undo after a delete, and tick boxes with a bar of bulk actions.
 import { toastUndo } from './undoToast';
 import BulkBar, { useTicks, bulkBtn, TickAllTh, TickTd } from './BulkBar';
@@ -518,12 +517,32 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
   // v1.10.88 - Ctrl+Alt+N / Ctrl+K: a new bill, once the business and its
   // bills are loaded (the purchase number). A bill being entered is never wiped.
   const [wantNew, setWantNew] = useState(false);
+  const [wantOpenPurchaseId, setWantOpenPurchaseId] = useState('');
   useEffect(() => {
     if (takeNewPurchase()) setWantNew(true);
+    const openId = takeOpenPurchase();
+    if (openId) setWantOpenPurchaseId(openId);
     const onNew = () => { if (takeNewPurchase()) setWantNew(true); };
+    const onOpen = () => {
+      const id = takeOpenPurchase();
+      if (id) setWantOpenPurchaseId(id);
+    };
     window.addEventListener(NEW_PURCHASE_EVENT, onNew);
-    return () => window.removeEventListener(NEW_PURCHASE_EVENT, onNew);
+    window.addEventListener(OPEN_PURCHASE_EVENT, onOpen);
+    return () => {
+      window.removeEventListener(NEW_PURCHASE_EVENT, onNew);
+      window.removeEventListener(OPEN_PURCHASE_EVENT, onOpen);
+    };
   }, []);
+  useEffect(() => {
+    if (!wantOpenPurchaseId || !purchases.length) return;
+    const found = purchases.find((p) => p.id === wantOpenPurchaseId);
+    setWantOpenPurchaseId('');
+    if (found) {
+      setTab('bills');
+      setViewPurchase(found);
+    }
+  }, [wantOpenPurchaseId, purchases]);
   useEffect(() => {
     if (!wantNew || !ownerProfile) return;
     setWantNew(false);
@@ -1075,18 +1094,18 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
       // is edited, and the status follows them (and a new total or TDS). With
       // no payments, choosing Paid records one for the balance, as the list
       // does; an old bill already marked Paid keeps its mark.
-      let purchase = purchaseFields;
+      let purchase = {
+        ...purchaseFields,
+        paymentStatus: !hasPurchasePayments(before) && ['Paid', 'Partial'].includes(before?.paymentStatus)
+          ? before.paymentStatus
+          : 'Unpaid',
+      };
       if (hasPurchasePayments(before)) {
         purchase = withPurchasePayments(purchaseFields, before.payments);
         if (purchasePaid(purchase) > purchaseOwed(purchase) + OVERPAY_SLACK) {
           toast(`Payments of ${formatCurrency(purchasePaid(purchase))} are already recorded, more than this bill now comes to (${formatCurrency(purchaseOwed(purchase))}). Change or delete a payment first (₹ button in the list).`, 'warning');
           return;
         }
-      } else if (form.paymentStatus === 'Paid' && (before?.paymentStatus || 'Unpaid') !== 'Paid') {
-        // v1.10.85 (#184) - how it was paid: Cash reaches the Cash book.
-        const mode = purchasePaymentDue(purchaseFields) > 0.005 ? await askPaidMode('How was this bill paid?') : 'other';
-        if (!mode) return;
-        purchase = markPurchasePaid(purchaseFields, localToday(), new Date(), mode);
       }
       // v1.10.29 - items on a purchase bill go into Products: an existing
       // product gets the quantity and the latest cost (its selling price is
@@ -1136,24 +1155,28 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
   // v1.10.83 (#123) - Paid records one payment for the balance, Unpaid takes
   // that payment back (yours stay), Partly paid opens Record payment for the
   // amount. See utils/purchasePayments.js.
-  const changePaymentStatus = async (purchase, paymentStatus) => {
+  const changePaymentStatus = (purchase, paymentStatus) => {
     if (purchaseStatus(purchase) === paymentStatus) return;
-    if (paymentStatus === 'Partial') { setPayPurchase(purchase); return; }
-    // v1.10.85 (#184) - Paid asks how it was paid (Cash reaches the Cash book).
-    let mode = 'other';
-    if (paymentStatus === 'Paid' && purchasePaymentDue(purchase) > 0.005) {
-      mode = await askPaidMode('How was this bill paid?');
-      if (!mode) { loadPurchases(); return; }
-    }
-    const next = paymentStatus === 'Paid' ? markPurchasePaid(purchase, localToday(), new Date(), mode) : markPurchaseUnpaid(purchase);
-    try {
-      await savePurchase(next);
-      const now = purchaseStatus(next);
-      toast(now === paymentStatus ? `Marked ${PURCHASE_STATUS_LABEL[now].toLowerCase()}`
-        : `Now ${PURCHASE_STATUS_LABEL[now].toLowerCase()}: payments you recorded stay. Delete them with the ₹ button.`, now === paymentStatus ? 'success' : 'info');
+    if (!hasPurchasePayments(purchase)) {
+      toast('Status cannot be changed until payment details are recorded. Record full payment details first.', 'warning');
+      setPayPurchase(purchase);
       loadPurchases();
-    } catch {
-      toast('Could not change the status', 'error');
+      return;
+    }
+    if (paymentStatus === 'Partial') {
+      setPayPurchase(purchase);
+      return;
+    }
+    if (paymentStatus === 'Paid' && purchasePaymentDue(purchase) > 0.005) {
+      toast('Record full payment details for the remaining balance before marking Paid.', 'warning');
+      setPayPurchase(purchase);
+      loadPurchases();
+      return;
+    }
+    if (paymentStatus === 'Unpaid') {
+      toast('Remove recorded payment details via the ₹ button to change status back to Unpaid.', 'warning');
+      setPayPurchase(purchase);
+      loadPurchases();
     }
   };
 
@@ -1233,30 +1256,6 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
   // v1.10.88 - the bar's actions on the ticked bills. Close the books is
   // checked by the server on every save and delete, as for one bill: a bill
   // in a closed month is counted as not done, with the reason.
-  const doneToast = (done, failed, firstError, what) => {
-    if (failed) toast(`${done} ${what}, ${failed} could not be${firstError ? `: ${firstError}` : ''}`, 'warning', 10000);
-    else toast(`${done} ${what}`, 'success');
-  };
-  const bulkMarkPaid = async () => {
-    const sel = ticks.picked.filter(p => purchaseStatus(p) !== 'Paid');
-    if (!sel.length) { toast('The ticked bills are already paid', 'info'); return; }
-    // One answer for all of them: how they were paid (the last way offered first).
-    let mode = 'other';
-    if (sel.some(p => purchasePaymentDue(p) > 0.005)) {
-      mode = await askPaidMode(`How were these ${sel.length} bills paid?`);
-      if (!mode) return;
-    }
-    setBulkBusy(true);
-    let failed = 0, firstError = '';
-    for (const p of sel) {
-      try { await savePurchase(markPurchasePaid(p, localToday(), new Date(), mode)); }
-      catch (e) { failed += 1; firstError = firstError || e?.message || ''; }
-    }
-    setBulkBusy(false);
-    doneToast(sel.length - failed, failed, firstError, 'marked paid');
-    ticks.clear();
-    loadPurchases();
-  };
   const bulkDelete = async () => {
     const withDn = ticks.picked.filter(p => debitNotes.some(dn => dn.purchaseId === p.id));
     const sel = ticks.picked.filter(p => !withDn.includes(p));
@@ -1677,19 +1676,13 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
             ) : (
             <div className="form-group">
               <label className="form-label">Payment Status <HelpButton title="Paying suppliers" doc="purchases#payment-status" size={13} /></label>
-              {/* v1.10.83 (#123) - with payments recorded, they decide the
-                  status: change them from the ₹ button in the list. A part
-                  payment needs its amount, so Partly paid is not offered here
-                  (an old bill already Partial keeps it). */}
-              {hasPurchasePayments(editingBill) ? (
-                <div className="form-input" style={{ background: 'var(--bg-secondary)', fontSize: '0.85rem' }}>
-                  {PURCHASE_STATUS_LABEL[purchaseStatus(editingBill)]} · {editingBill.payments.length} payment{editingBill.payments.length === 1 ? '' : 's'} (₹ button in the list)
-                </div>
-              ) : (
-                <select className="form-input" value={form.paymentStatus} onChange={e => updateField('paymentStatus', e.target.value)}>
-                  {PAYMENT_STATUSES.filter(s => s !== 'Partial' || form.paymentStatus === 'Partial').map(s => <option key={s} value={s}>{PURCHASE_STATUS_LABEL[s]}</option>)}
-                </select>
-              )}
+              <div className="form-input" style={{ background: 'var(--bg-secondary)', fontSize: '0.85rem' }}>
+                {hasPurchasePayments(editingBill)
+                  ? `${PURCHASE_STATUS_LABEL[purchaseStatus(editingBill)]} · ${editingBill.payments.length} payment${editingBill.payments.length === 1 ? '' : 's'} (₹ button in the list)`
+                  : editingBill?.paymentStatus === 'Paid'
+                    ? 'Paid (manage payments via ₹ button in the list)'
+                    : 'Unpaid — record payment details via the ₹ button after saving'}
+              </div>
             </div>
             )}
             <div className="form-group">
@@ -2504,8 +2497,6 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
         </div>
         {/* v1.10.88 - shows while bills are ticked. */}
         <BulkBar count={ticks.picked.length} onClear={ticks.clear} doc="purchases#tick-boxes">
-          <button type="button" className="btn btn-secondary" style={bulkBtn} disabled={bulkBusy} onClick={bulkMarkPaid}
-            title="Record a payment for the balance on each ticked bill (asks how they were paid)"><CheckCircle size={13} /> Mark paid</button>
           <TableExport title="Purchase register (ticked bills)" filename="Purchases-ticked" landscape
             subtitle={ownerProfile?.businessName || ''} headers={REGISTER_HEADERS} rows={registerRowsFor(ticks.picked)} />
           <button type="button" className="btn btn-secondary" style={{ ...bulkBtn, color: 'var(--danger)', borderColor: 'var(--danger)' }} disabled={bulkBusy} onClick={bulkDelete}
@@ -2559,12 +2550,19 @@ export default function PurchaseBills({ onOpenGstReturns, startTab = 'bills' } =
                           Dashboard." Marking a supplier bill paid took
                           opening it, changing one field and saving. */}
                       <td>
-                        <select className="status-select"
-                          value={st} aria-label={`Payment status of ${p.invoiceNumber}`}
-                          style={{ background: PAYMENT_STATUS_COLORS[st].bg, color: PAYMENT_STATUS_COLORS[st].color, borderColor: PAYMENT_STATUS_COLORS[st].color + '44' }}
-                          onChange={e => changePaymentStatus(p, e.target.value)}>
-                          {PAYMENT_STATUSES.map(s => <option key={s} value={s}>{PURCHASE_STATUS_LABEL[s]}</option>)}
-                        </select>
+                        {(() => {
+                          const hasPayment = hasPurchasePayments(p);
+                          return (
+                            <select className="status-select"
+                              value={st} aria-label={`Payment status of ${p.invoiceNumber}`}
+                              disabled={!hasPayment}
+                              title={!hasPayment ? 'Status cannot be changed without payment details. Record payment via the ₹ button first.' : undefined}
+                              style={{ background: PAYMENT_STATUS_COLORS[st].bg, color: PAYMENT_STATUS_COLORS[st].color, borderColor: PAYMENT_STATUS_COLORS[st].color + '44', cursor: !hasPayment ? 'not-allowed' : undefined }}
+                              onChange={e => changePaymentStatus(p, e.target.value)}>
+                              {PAYMENT_STATUSES.map(s => <option key={s} value={s}>{PURCHASE_STATUS_LABEL[s]}</option>)}
+                            </select>
+                          );
+                        })()}
                       </td>
                       <td className="col-sticky-actions">
                         <div className="table-actions">

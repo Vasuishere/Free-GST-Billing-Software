@@ -54,15 +54,20 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
   const [pay, setPay] = useState(null); // null: closed; else { supplier, amount, date, mode, reference }
   const [verifyingGstin, setVerifyingGstin] = useState(false);
   const [gstinVerifyResult, setGstinVerifyResult] = useState(null);
+  const [contactError, setContactError] = useState('');
   const gstinRunRef = useRef(0);
   const openForm = (next) => {
     gstinRunRef.current += 1;
     setVerifyingGstin(false);
     setGstinVerifyResult(null);
+    setContactError('');
     setForm(next);
   };
   const closeForm = () => openForm(null);
-  const set = (field, value) => setForm(prev => ({ ...prev, [field]: value }));
+  const set = (field, value) => {
+    if ((field === 'phone' || field === 'email') && contactError) setContactError('');
+    setForm(prev => ({ ...prev, [field]: value }));
+  };
   const setBank = (field, value) => setForm(prev => ({ ...prev, bankDetails: { ...(prev.bankDetails || {}), [field]: value } }));
   const setGstin = (value) => {
     gstinRunRef.current += 1;
@@ -136,9 +141,16 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
   const save = async () => {
     const name = form.name.trim();
     const gstin = form.gstin.trim().toUpperCase();
+    const phone = form.phone.trim();
     const email = form.email.trim();
     const paymentTermsDays = form.paymentTermsDays === '' ? '' : Number(form.paymentTermsDays);
     if (!name) { toast('Supplier name is required', 'warning'); return; }
+    if (!phone && !email) {
+      const msg = 'Provide either a phone number or an email address';
+      setContactError(msg);
+      toast(msg, 'warning');
+      return;
+    }
     if (paymentTermsDays !== '' && (!Number.isInteger(paymentTermsDays) || paymentTermsDays < 0)) {
       toast('Credit terms must be a whole number of days (0 or more)', 'warning');
       return;
@@ -366,13 +378,18 @@ export default function SuppliersTab({ suppliers, ownerProfile, onChanged, fromB
                 <input id="sup-cin" type="text" className="form-input" value={form.cin || ''} onChange={e => set('cin', e.target.value.toUpperCase())} placeholder="Optional" />
               </div>
               <div className="form-group">
-                <label className="form-label" htmlFor="sup-phone">Phone</label>
-                <input id="sup-phone" type="tel" className="form-input" value={form.phone} onChange={e => set('phone', e.target.value)} />
+                <label className="form-label" htmlFor="sup-phone">Phone <span className="text-muted" style={{ fontWeight: 400 }}>(phone or email *)</span></label>
+                <input id="sup-phone" type="tel" className="form-input" style={contactError ? { borderColor: '#dc2626' } : undefined} value={form.phone} onChange={e => set('phone', e.target.value)} />
               </div>
               <div className="form-group">
-                <label className="form-label" htmlFor="sup-email">Email</label>
-                <input id="sup-email" type="email" className="form-input" value={form.email} onChange={e => set('email', e.target.value)} />
+                <label className="form-label" htmlFor="sup-email">Email <span className="text-muted" style={{ fontWeight: 400 }}>(phone or email *)</span></label>
+                <input id="sup-email" type="email" className="form-input" style={contactError ? { borderColor: '#dc2626' } : undefined} value={form.email} onChange={e => set('email', e.target.value)} />
               </div>
+              {contactError && (
+                <small style={{ color: '#dc2626', fontSize: '0.75rem', gridColumn: '1 / -1', marginTop: '-0.35rem' }} role="alert">
+                  {contactError}
+                </small>
+              )}
               <div className="form-group">
                 <label className="form-label" htmlFor="sup-payment-terms">Credit terms (days)</label>
                 <input id="sup-payment-terms" type="number" min="0" step="1" className="form-input" value={form.paymentTermsDays}

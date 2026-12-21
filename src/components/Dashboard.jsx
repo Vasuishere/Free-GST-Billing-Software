@@ -1,10 +1,10 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { FileText, Trash2, Plus, IndianRupee, Receipt, Edit3, TrendingUp, Search, Copy, X, CheckCircle, Clock, AlertTriangle, MessageCircle, Mail, StickyNote, Send, Package, Download, Printer, Ban, Undo2, Eye, QrCode, Upload, ClipboardList, Truck } from 'lucide-react';
+import { FileText, Trash2, Plus, IndianRupee, Receipt, Edit3, TrendingUp, Search, Copy, X, CheckCircle, Clock, AlertTriangle, MessageCircle, Mail, StickyNote, Send, Package, Download, Printer, Ban, Undo2, Eye, QrCode, Upload, ClipboardList, Truck, Banknote, Landmark } from 'lucide-react';
 import HelpButton from './HelpButton';
 import AccountPicker from './AccountPicker';
 import CurrencyIcon from './CurrencyIcon';
-import { getAllBills, saveBill, getAllProducts, applyStockChanges, getProfile, getAllClients, getStockAlertSettings, saveReceipt, deleteReceipt, getAllReceipts, reserveReceiptNo, markSavedPdfCancelled, getEnabledModules, trashBill, getTrashedBills, restoreBillFromTrash, purgeTrashedBill, syncTakenChallans } from '../store';
-import { formatCurrency, parseLocalDate, INVOICE_TYPES, getFYOptions, numberToWords, belongsToProfile, salesSign, countsAsSales, isCancelledBill, markPaidPatch, markUnpaidPatch, stockEffect, appliedStock, stockDelta, SALES_INVOICE_TYPES, localToday, amountDue, paymentStatusFor, isModuleEnabled, TDS_SECTIONS, tdsSectionsFor, findLowStock, trackedStock, billMatchesSearch, clientKey } from '../utils';
+import { getAllBills, saveBill, getAllProducts, applyStockChanges, getProfile, getAllClients, getStockAlertSettings, saveReceipt, deleteReceipt, getAllReceipts, reserveReceiptNo, markSavedPdfCancelled, getEnabledModules, trashBill, getTrashedBills, restoreBillFromTrash, purgeTrashedBill, syncTakenChallans, getAllExpenses, getAllPurchases, getAllSuppliers } from '../store';
+import { formatCurrency, parseLocalDate, INVOICE_TYPES, getFYOptions, numberToWords, belongsToProfile, salesSign, countsAsSales, isCancelledBill, markPaidPatch, markUnpaidPatch, stockEffect, appliedStock, stockDelta, SALES_INVOICE_TYPES, localToday, amountDue, hasInvoicePayment, paymentStatusFor, isModuleEnabled, TDS_SECTIONS, tdsSectionsFor, findLowStock, trackedStock, billMatchesSearch, clientKey } from '../utils';
 import { billInInr, billCurrency as fxBillCurrency, baseCurrencyOf } from '../utils/fx';
 import { withClientTds, tdsEntryAllowed } from '../utils/tdsTcs';
 import { prepareEInvoices, parseIrpResponse, matchIrnEntries, downloadJson, einvoiceFileName } from '../utils/einvoice';
@@ -29,7 +29,7 @@ import { isSalesOrder, orderSummary, dispatchDraft, SO_STATUS_LABELS } from '../
 import { periodRange, inPeriod } from '../utils/period';
 import { openingOf, openingDue, clientTotalDue, remindersByClient } from '../utils/clientLedger';
 import { paymentReceiptNo, withNextReceiptNo } from '../utils/bankMatch';
-import { askPaidMode, PAID_MODES, lastPaidMode, rememberPaidMode } from './askPaidMode';
+import { lastPaidMode, rememberPaidMode } from './askPaidMode';
 // v1.10.88 - the receipt window (also on Receipts), Remind All by client.
 import ReceiptForm from './ReceiptForm';
 import RemindByClient from './RemindByClient';
@@ -43,7 +43,7 @@ import { returnLines, isReturnNote } from '../utils/returns';
 import { putReorderDraft } from '../utils/reorderDraft';
 // v1.10.88 - Getting started: cash and bank opening balances.
 import { getAllTransfers, getAllCashEntries } from '../store';
-import { moneyAccounts, bookLines } from '../utils/accounts';
+import { moneyAccounts, bookLines, balancesOn } from '../utils/accounts';
 import { accountsWithoutOpening } from '../utils/checkBooks';
 // v1.10.86 - sort by column, Customise Dashboard, remembered and saved filters.
 import { useListSort, sortRows, readJson, writeJson, BLOCKS_KEY, normaliseLayout, takeStartScroll, DASHBOARD_FILTERS_KEY } from '../utils/listPrefs';
@@ -444,6 +444,7 @@ export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDupl
   // v1.10.86 (#214) - receipts (read with the bills): what was paid against
   // clients' opening balances.
   const [receiptsAll, setReceiptsAll] = useState([]);
+  const [cashRecords, setCashRecords] = useState({ loaded: false, expenses: [], purchases: [], suppliers: [], transfers: [], cashEntries: [] });
   // What is left of the clients' opening balances owed to this business
   // ("as on" date in the cards' period) adds to Outstanding, in its currency.
   const openingOwed = useMemo(() => Math.round(clients.reduce((s, c) => (openingOf(c, profile) > 0 && inPeriod(c.openingBalanceDate, cardRange)
@@ -472,9 +473,30 @@ export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDupl
   // component mount, not on every render.
   const fyOptions = useMemo(() => getFYOptions(), []);
 
+  const loadMoneyBookData = () => {
+    if (!isModuleEnabled('cashBook', getEnabledModules())) return;
+    Promise.all([
+      getAllExpenses().catch(() => []),
+      getAllPurchases().catch(() => []),
+      getAllSuppliers().catch(() => []),
+      getAllTransfers().catch(() => []),
+      getAllCashEntries().catch(() => []),
+    ]).then(([expenses, purchases, suppliers, transfers, cashEntries]) => {
+      setCashRecords({
+        loaded: true,
+        expenses: expenses || [],
+        purchases: purchases || [],
+        suppliers: suppliers || [],
+        transfers: transfers || [],
+        cashEntries: cashEntries || [],
+      });
+    });
+  };
+
   const loadBills = async () => {
     // The Trash tab's list (and count), refreshed with the invoices.
     getTrashedBills().then((t) => setAllTrash(Array.isArray(t) ? t : [])).catch(() => setAllTrash([]));
+    loadMoneyBookData();
     try {
       const data = await getAllBills();
       // Local date (toISOString() is UTC: still yesterday in India until 05:30).
@@ -765,12 +787,19 @@ export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDupl
   };
 
   const changeStatus = async (bill, newStatus) => {
-    // v1.10.85 (#184) - Paid with a balance left records a payment: ask how it
-    // was paid (Cash reaches the Cash book). Cancelled = nothing changes.
-    let paidMode = 'other';
+    // Status cannot be changed manually until a payment has been received.
+    // Undo-cancel of an unpaid cancelled invoice is the only transition back to unpaid.
+    const isUnCancelling = isCancelledBill(bill) && newStatus !== 'cancelled';
+    if (newStatus !== 'cancelled' && !hasInvoicePayment(bill) && !(isUnCancelling && newStatus === 'unpaid')) {
+      toast('Status cannot be changed until a payment has been received. Record a payment first.', 'warning');
+      loadBills();
+      return;
+    }
     if (newStatus === 'paid' && balanceLeft(bill) > 0.005) {
-      paidMode = await askPaidMode();
-      if (!paidMode) { loadBills(); return; }
+      openPaymentModal(bill);
+      toast('Record the remaining payment details to mark this invoice Paid.', 'info');
+      loadBills();
+      return;
     }
     // v1.10.67 (#66 item 12) / v1.10.76 - moving into or out of Cancelled moves
     // the stock (into it from the dropdown too, which used to skip that).
@@ -781,7 +810,7 @@ export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDupl
     if (newStatus === 'paid') {
       // Also records a payment for the balance, so payment history and
       // reports agree with the status (see markPaidPatch).
-      Object.assign(updated, markPaidPatch(bill, 'Marked paid', paidMode));
+      Object.assign(updated, markPaidPatch(bill, 'Marked paid', 'other'));
     }
     if (newStatus === 'unpaid') Object.assign(updated, markUnpaidPatch(bill));
     await saveBill(updated, { overwrite: true });
@@ -1013,6 +1042,7 @@ export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDupl
         amount: String(target.amount || ''),
         date: target.date || localToday(),
         mode: target.mode || 'bank-transfer',
+        accountId: target.accountId || '',
         note: target.note || '',
       },
     });
@@ -1046,7 +1076,16 @@ export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDupl
     const withId = (await receiptIdOf(bill, target)) || ('pay_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
     const payments = (bill.payments || []).map((p, i) => i === idx
       // Edited by you, so no longer the automatic "Marked paid" payment (auto is dropped).
-      ? { ...p, id: withId, amount: newAmount, date: form.date, mode: form.mode, note: form.note, auto: false }
+      ? {
+          ...p,
+          id: withId,
+          amount: newAmount,
+          date: form.date,
+          mode: form.mode,
+          ...(form.accountId && form.mode !== 'cash' ? { accountId: form.accountId } : { accountId: undefined }),
+          note: form.note,
+          auto: false,
+        }
       : p);
     const totalPaid = payments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
     const status = paymentStatusFor(bill, totalPaid);
@@ -1063,6 +1102,7 @@ export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDupl
         clientAddress: bill.data?.client?.address || '',
         amount: newAmount,
         paymentMode: form.mode,
+        ...(form.accountId && form.mode !== 'cash' ? { accountId: form.accountId } : {}),
         referenceNo: form.note || '',
         againstInvoice: bill.invoiceNumber || bill.id || '',
         note: form.note || '',
@@ -1112,41 +1152,39 @@ export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDupl
   const bulkMarkStatus = async (newStatus) => {
     // v1.10.76 (#83) - payment statuses only apply to real sales; a ticked
     // quotation or challan is left alone unless it is being un-cancelled.
-    const sel = getSelectedBills().filter((b) => isCancelledBill(b) || SALES_INVOICE_TYPES.includes(b.invoiceType || 'tax-invoice'));
-    if (sel.length === 0) { toast('Payment status only applies to tax invoices and bills of supply', 'info'); return; }
+    const candidates = getSelectedBills().filter((b) => isCancelledBill(b) || SALES_INVOICE_TYPES.includes(b.invoiceType || 'tax-invoice'));
+    if (candidates.length === 0) { toast('Payment status only applies to tax invoices and bills of supply', 'info'); return; }
+    const sel = candidates.filter((b) => {
+      if (isCancelledBill(b) && newStatus === 'unpaid') return true;
+      if (!hasInvoicePayment(b)) return false;
+      if (newStatus === 'paid' && balanceLeft(b) > 0.005) return false;
+      return true;
+    });
+    if (sel.length === 0) {
+      toast(
+        newStatus === 'paid'
+          ? 'Record full payment details before marking invoices as Paid.'
+          : 'Status cannot be changed until a payment has been received.',
+        'warning',
+      );
+      return;
+    }
+    const skipped = candidates.length - sel.length;
     const title = `Mark ${sel.length} invoice${sel.length !== 1 ? 's' : ''} as ${STATUS_CONFIG[newStatus]?.label || newStatus}?`;
-    // v1.10.85 (#184) - one answer for all of them: how they were paid.
-    // v1.10.88 - asked in the same window as "Mark as Paid?".
-    let paidMode = 'other';
-    if (newStatus === 'paid' && sel.some((b) => balanceLeft(b) > 0.005)) {
-      paidMode = await promptAction({
-        title,
-        message: 'A payment for the balance is recorded on each, dated today, so payment history and reports stay right. How were they paid? Cash payments also go into the Cash book.',
-        options: PAID_MODES,
-        defaultValue: lastPaidMode(),
-        confirmLabel: 'Mark as Paid',
-      });
-      if (!paidMode) return;
-      rememberPaidMode(paidMode);
-    } else if (!await confirmAction({
+    if (!await confirmAction({
       title,
-      message: newStatus === 'paid'
-        ? 'A payment for the balance is recorded on each, so payment history and reports stay right.'
+      message: skipped > 0
+        ? `${skipped} selected invoice${skipped === 1 ? ' has' : 's have'} no recorded payment (or an unpaid balance) and will be skipped.`
         : 'The status change is reversible — you can flip it back any time.',
       confirmLabel: `Mark as ${STATUS_CONFIG[newStatus]?.label || newStatus}`,
     })) return;
     setBulkBusy(true);
     try {
-      // Bulk mark-paid must push synthetic payments per bill so payment
-       // history and cashflow stay consistent — see changeStatus above for
-       // the same fix on the single-row path (P1 #18).
-      // Invoices being brought back from Cancelled take their stock out
-      // again, as on the single-row dropdown.
       const plans = sel.map((b) => (isCancelledBill(b) ? planStock(b, newStatus) : { bill: b, changes: {} }));
       const results = await saveWithStock(plans, (b) => {
         const patch = { ...b, status: newStatus };
         delete patch.cancelledAt;
-        if (newStatus === 'paid') Object.assign(patch, markPaidPatch(b, 'Marked paid (bulk)', paidMode));
+        if (newStatus === 'paid') Object.assign(patch, markPaidPatch(b, 'Marked paid (bulk)', 'other'));
         if (newStatus === 'unpaid') Object.assign(patch, markUnpaidPatch(b));
         return patch;
       });
@@ -1586,20 +1624,33 @@ export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDupl
   }, [overdueBills]);
   const overdueStr = Object.entries(overdueByCurrency).map(([cur, amt]) => formatCurrency(amt, cur)).join(' + ');
 
+  const accountBalances = useMemo(() => {
+    if (!profile || !cashRecords.loaded) return [];
+    const mine = (rows) => (rows || []).filter((r) => belongsToProfile(r, profile));
+    const accounts = moneyAccounts(profile);
+    const lines = bookLines({
+      bills,
+      receipts: mine(receiptsAll),
+      expenses: mine(cashRecords.expenses),
+      purchases: mine(cashRecords.purchases),
+      suppliers: mine(cashRecords.suppliers),
+      cashEntries: mine(cashRecords.cashEntries),
+      transfers: mine(cashRecords.transfers),
+    }, accounts);
+    return balancesOn(lines, accounts, localToday()).filter((a) => a.active || Math.abs(a.balance) >= 0.005);
+  }, [profile, bills, receiptsAll, cashRecords]);
+
   // The four things a shop owner has to do before this app is useful to them,
   // each answered from what is actually saved - never from "did you look at
   // this screen". null while the data is still loading, so the card cannot
   // flash up half-ticked; null once it is all done, so it retires itself.
   useEffect(() => {
-    if (guideDismissed || !openingStepOn || openingSkipped || !profile) return undefined;
-    let live = true;
-    Promise.all([getAllTransfers().catch(() => []), getAllCashEntries().catch(() => [])]).then(([transfers, cashEntries]) => {
-      const mine = (rows) => (rows || []).filter((r) => belongsToProfile(r, profile));
-      const accounts = moneyAccounts(profile);
-      if (live) setOpeningMissing(accountsWithoutOpening(bookLines({ transfers: mine(transfers), cashEntries: mine(cashEntries) }, accounts), accounts).length);
-    });
-    return () => { live = false; };
-  }, [guideDismissed, openingStepOn, openingSkipped, profile]);
+    if (guideDismissed || !openingStepOn || openingSkipped || !profile || !cashRecords.loaded) return undefined;
+    const mine = (rows) => (rows || []).filter((r) => belongsToProfile(r, profile));
+    const accounts = moneyAccounts(profile);
+    setOpeningMissing(accountsWithoutOpening(bookLines({ transfers: mine(cashRecords.transfers), cashEntries: mine(cashRecords.cashEntries) }, accounts), accounts).length);
+    return undefined;
+  }, [guideDismissed, openingStepOn, openingSkipped, profile, cashRecords]);
 
   const startedSteps = useMemo(() => {
     if (guideDismissed || productCount === null || !profile) return null;
@@ -1826,6 +1877,31 @@ export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDupl
           <div style={{ flex: 1 }}><p className="stat-label">Invoices <HelpButton title="Invoices count" doc="dashboard#invoice-count" size={14} /></p><h2 className="stat-value stat-value-purple">{stats.count}</h2></div>
         </div>
       </div>
+
+      {isModuleEnabled('cashBook', getEnabledModules()) && accountBalances.length > 0 && (
+        <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', marginTop: '0.75rem' }} data-testid="dashboard-cash-bank-balances">
+          {accountBalances.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              className="stat-card"
+              onClick={() => onOpenCashAccounts?.()}
+              title={`Open Cash & bank to view ${a.name} ledger`}
+              style={{ textAlign: 'left', cursor: onOpenCashAccounts ? 'pointer' : 'default', width: '100%' }}
+            >
+              <div className={`stat-icon ${a.kind === 'cash' ? 'stat-icon-green' : 'stat-icon-blue'}`}>
+                {a.kind === 'cash' ? <Banknote size={22} /> : <Landmark size={22} />}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <p className="stat-label">{a.name}</p>
+                <div className="stat-value" style={{ fontSize: '1.15rem', color: a.balance < 0 ? 'var(--danger)' : undefined }}>
+                  {formatCurrency(a.balance, baseCur)}
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
 
       </div>}
 
@@ -2172,13 +2248,20 @@ export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDupl
                             {bill.convertedTo ? 'Converted' : bill.invoiceType === 'credit-note' ? 'Issued' : 'Open'}
                           </span>
                         ) : <>
-                        <select className="status-select" value={isOverdue && status !== 'overdue' ? 'overdue' : status}
-                          style={{ background: sc.bg, color: sc.color, borderColor: sc.color + '44' }}
-                          onChange={e => changeStatus(bill, e.target.value)}>
-                          {Object.entries(STATUS_CONFIG).map(([key, val]) => (
-                            <option key={key} value={key}>{val.label}</option>
-                          ))}
-                        </select>
+                        {(() => {
+                          const hasPayment = hasInvoicePayment(bill);
+                          return (
+                            <select className="status-select" value={isOverdue && status !== 'overdue' ? 'overdue' : status}
+                              disabled={!hasPayment}
+                              title={!hasPayment ? 'Status cannot be changed until a payment has been received. Record a payment first.' : undefined}
+                              style={{ background: sc.bg, color: sc.color, borderColor: sc.color + '44', cursor: !hasPayment ? 'not-allowed' : undefined }}
+                              onChange={e => changeStatus(bill, e.target.value)}>
+                              {Object.entries(STATUS_CONFIG).map(([key, val]) => (
+                                <option key={key} value={key}>{val.label}</option>
+                              ))}
+                            </select>
+                          );
+                        })()}
                         {daysOverdue > 0 && <span style={{ fontSize: '0.7rem', color: '#dc2626', display: 'block', marginTop: 2 }}>{daysOverdue}d overdue</span>}
                         </>}
                       </td>}
@@ -2478,6 +2561,8 @@ export default function Dashboard({ onNew, onNewEnquiry, onEdit, onPrint, onDupl
                   <option value="other">Other</option>
                 </select>
               </div>
+              <AccountPicker mode={editPaymentModal.form.mode} value={editPaymentModal.form.accountId || ''} id="dash-edit-pay-account"
+                onChange={(v) => setEditPaymentModal(prev => ({ ...prev, form: { ...prev.form, accountId: v } }))} />
               <div className="form-group">
                 <label className="form-label">Note / reference</label>
                 <input type="text" className="form-input" value={editPaymentModal.form.note}

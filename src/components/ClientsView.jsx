@@ -3,12 +3,11 @@ import { Users, Search, FileText, ChevronDown, ChevronUp, Trash2, X, MessageCirc
 import HelpButton from './HelpButton';
 import PageHeader, { BarButton } from './PageHeader';
 import { getAllClients, getAllBills, deleteClient, saveClient, saveBill, getProfile, deleteReceipt, trashBill, getAllReceipts } from '../store';
-import { formatCurrency, INVOICE_TYPES, markPaidPatch, markUnpaidPatch, salesSign, countsAsSales, isCancelledBill, amountDue, localToday, parseLocalDate, belongsToProfile, businessKeyOf } from '../utils';
+import { formatCurrency, INVOICE_TYPES, markPaidPatch, markUnpaidPatch, salesSign, countsAsSales, isCancelledBill, amountDue, hasInvoicePayment, localToday, parseLocalDate, belongsToProfile, businessKeyOf } from '../utils';
 import { getPrintSettings } from '../utils/printSettings';
 import { sendPdfOnWhatsApp, invoiceShareMessage, openWhatsAppShare } from '../utils/share';
 import { billPdfBlob, billPdfName } from '../utils/billPdf';
 import { confirmAction } from './ConfirmModal';
-import { askPaidMode } from './askPaidMode';
 import { billInInr, baseCurrencyOf } from '../utils/fx';
 import { toast } from './Toast';
 import { clientVisits } from '../utils/phoneClients';
@@ -754,16 +753,19 @@ export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNew
   };
 
   const changeStatus = async (bill, newStatus) => {
-    // v1.10.85 (#184) - Paid with a balance left asks how it was paid (Cash
-    // reaches the Cash book); cancelled = nothing changes.
-    let paidMode = 'other';
+    if (!hasInvoicePayment(bill)) {
+      toast('Status cannot be changed until a payment has been received.', 'warning');
+      loadData();
+      return;
+    }
     const left = amountDue(bill) - (bill.payments || []).reduce((s, p) => s + (Number(p.amount) || 0), 0);
     if (newStatus === 'paid' && left > 0.005) {
-      paidMode = await askPaidMode();
-      if (!paidMode) { loadData(); return; }
+      toast('Record the full payment details before marking this invoice Paid.', 'warning');
+      loadData();
+      return;
     }
     const updated = { ...bill, status: newStatus };
-    if (newStatus === 'paid') Object.assign(updated, markPaidPatch(bill, 'Marked paid', paidMode));
+    if (newStatus === 'paid') Object.assign(updated, markPaidPatch(bill, 'Marked paid', 'other'));
     // v1.10.77 (#86) - Unpaid takes back the "Marked paid" payment, as on the Dashboard.
     if (newStatus === 'unpaid') Object.assign(updated, markUnpaidPatch(bill));
     await saveBill(updated, { overwrite: true });
@@ -1095,6 +1097,7 @@ export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNew
                               const status = bill.status || 'unpaid';
                               const sc = STATUS_COLORS[status] || STATUS_COLORS.unpaid;
                               const cancelled = isCancelledBill(bill);
+                              const hasPayment = hasInvoicePayment(bill);
                               const isOverdue = status !== 'paid' && !cancelled && bill.data?.details?.dueDate && new Date(bill.data.details.dueDate) < new Date();
                               return (
                                 <tr key={bill.id} className={isOverdue ? 'row-overdue' : ''}>
@@ -1111,11 +1114,11 @@ export default function ClientsView({ onEdit, onDuplicate, onNew, onPrint, onNew
                                   <td className="font-bold" style={{ textAlign: 'right' }}>{formatCurrency(bill.totalAmount, bill.currency || bill.data?.invoiceOptions?.currency || 'INR')}</td>
                                   <td>
                                     <select className="status-select" value={isOverdue && status !== 'overdue' ? 'overdue' : status}
-                                      style={{ background: sc.bg, color: sc.color, borderColor: sc.color + '44', fontSize: '0.75rem', padding: '0.2rem 0.4rem', borderRadius: '4px', border: '1px solid', cursor: 'pointer', fontWeight: 600 }}
+                                      style={{ background: sc.bg, color: sc.color, borderColor: sc.color + '44', fontSize: '0.75rem', padding: '0.2rem 0.4rem', borderRadius: '4px', border: '1px solid', cursor: (cancelled || !hasPayment) ? 'not-allowed' : 'pointer', fontWeight: 600 }}
                                       onClick={e => e.stopPropagation()}
                                       onChange={e => changeStatus(bill, e.target.value)}
-                                      disabled={cancelled}
-                                      title={cancelled ? 'Undo the cancel from the Dashboard' : undefined}>
+                                      disabled={cancelled || !hasPayment}
+                                      title={cancelled ? 'Undo the cancel from the Dashboard' : (!hasPayment ? 'Status cannot be changed until a payment has been received' : undefined)}>
                                       {/* v1.10.74 - Cancelled is shown, never picked here (no stock restore in this screen). */}
                                       {Object.entries(STATUS_COLORS).filter(([key]) => cancelled || key !== 'cancelled').map(([key, val]) => (
                                         <option key={key} value={key}>{val.label}</option>

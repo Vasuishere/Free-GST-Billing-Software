@@ -74,7 +74,7 @@ import PhonePairButton from './components/PhonePairButton';
 import { isOfflineMode } from './utils/offlineMode';
 import { startView } from './utils/listPrefs';
 import { invoiceEditorFromPath, invoiceEditorPath, pathForView, viewForPath } from './utils/routes';
-import { NEW_PURCHASE_KEY, NEW_PURCHASE_EVENT } from './utils/newPurchase';
+import { NEW_PURCHASE_KEY, NEW_PURCHASE_EVENT, OPEN_PURCHASE_KEY, OPEN_PURCHASE_EVENT } from './utils/newPurchase';
 import { backupReminder, readBackupCopy, snoozeBackupReminder } from './utils/backupReminder';
 import BackupReminder from './components/BackupReminder';
 // v1.10.88 - more reminders in the bell, each with a switch in Settings -> Features -> Reminders.
@@ -156,6 +156,23 @@ function App({ userEmail = '', onLogout = null } = {}) {
     return last && last !== 'guide' ? fromControlPanel(viewForPath(last) || last) : startView();
   });
 
+  const [timelineProductId, setTimelineProductId] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get('product') || ''; } catch { return ''; }
+  });
+
+  const openInventoryTimeline = (productId = '') => {
+    const id = typeof productId === 'string' ? productId : '';
+    setTimelineProductId(id);
+    const path = pathForView('inventoryTimeline');
+    const targetUrl = id ? `${path}?product=${encodeURIComponent(id)}` : path;
+    try {
+      if (window.location.pathname + window.location.search !== targetUrl) {
+        window.history.pushState({}, '', targetUrl);
+      }
+    } catch { /* ignore */ }
+    setCurrentView('inventoryTimeline');
+  };
+
   const navigateToView = (view, { replace = false } = {}) => {
     const nextView = pathForView(view) ? view : viewForPath(view);
     const path = pathForView(nextView);
@@ -222,6 +239,9 @@ function App({ userEmail = '', onLogout = null } = {}) {
       const view = viewForPath(window.location.pathname);
       if (view) {
         if (view === 'new') setNewInvoiceType(invoiceEditorFromPath(window.location.pathname)?.type || '');
+        if (view === 'inventoryTimeline') {
+          try { setTimelineProductId(new URLSearchParams(window.location.search).get('product') || ''); } catch { setTimelineProductId(''); }
+        }
         setCurrentView(view);
       }
       else navigateToView('dashboard', { replace: true });
@@ -897,6 +917,16 @@ function App({ userEmail = '', onLogout = null } = {}) {
     if (currentViewRef.current === 'purchases') window.dispatchEvent(new Event(NEW_PURCHASE_EVENT));
     else navigateToView('purchases');
   };
+  const handleOpenPurchase = (purchase) => {
+    if (!isModuleEnabled('purchases', getEnabledModules())) { toast('Purchases is switched off. Turn it on in Settings -> Features.', 'info'); return; }
+    if (purchase?.id) {
+      try { sessionStorage.setItem(OPEN_PURCHASE_KEY, purchase.id); } catch { /* storage blocked */ }
+      if (currentViewRef.current === 'purchases') window.dispatchEvent(new Event(OPEN_PURCHASE_EVENT));
+      else navigateToView('purchases');
+      return;
+    }
+    navigateToView('purchases');
+  };
   // v1.10.88 - Ctrl+K "Record payment" (and Clients' "Record payment"): the
   // new receipt window over the screen you are on.
   const handleRecordPayment = () => setQuickAdd({ kind: 'receipt' });
@@ -1071,9 +1101,9 @@ function App({ userEmail = '', onLogout = null } = {}) {
     sidebarSingle('inquiries', 'inquiries', 'Inquiries', 'inquiries'),
     sidebarSingle('expenses', 'expenses', 'Expenses', 'expenses'),
     sidebarSingle('inventory', 'inventory', 'Products', 'inventory'),
-    sidebarGroup('inventory', 'Inventory', [
+    sidebarGroup('inventory-stock', 'Inventory', [
       sidebarItem('inventory', 'warehouse', 'Warehouse', 'warehouse', { icon: Building2 }),
-      sidebarItem('inventory', 'inventoryTimeline', 'Timeline', 'inventoryTimeline', { icon: History }),
+      sidebarItem('inventory', 'inventoryTimeline', 'Timeline', 'inventoryTimeline', { icon: History, onClick: () => openInventoryTimeline('') }),
     ]),
     sidebarSingle('receipts', 'receipts', 'Payments', 'receipts'),
     sidebarSingle('clients', 'clients', 'Clients', 'clients'),
@@ -1689,10 +1719,21 @@ function App({ userEmail = '', onLogout = null } = {}) {
         )}
         {currentView === 'inventory' && (
           // v1.10.83 (#115) - remounted per business, like the screens below, so its production list follows the switch.
-          <InventoryView key={businessKey} onOpenPurchases={() => navigateToView('purchases')} />
+          <InventoryView key={businessKey} onOpenPurchases={() => navigateToView('purchases')} onOpenTimeline={openInventoryTimeline} />
         )}
-        {currentView === 'warehouse' && <WarehouseView key={businessKey} />}
-        {currentView === 'inventoryTimeline' && <InventoryTimelineView key={businessKey} />}
+        {currentView === 'warehouse' && (
+          <WarehouseView key={businessKey} onOpenTimeline={openInventoryTimeline} onOpenProducts={() => navigateToView('inventory')} />
+        )}
+        {currentView === 'inventoryTimeline' && (
+          <InventoryTimelineView
+            key={businessKey}
+            initialProductId={timelineProductId}
+            onSelectProduct={setTimelineProductId}
+            onOpenWarehouse={() => navigateToView('warehouse')}
+            onOpenInvoice={handleEditInvoice}
+            onOpenPurchases={handleOpenPurchase}
+          />
+        )}
         {/* v1.10.66 (#64 item 1) — `key={businessKey}` remounts these screens
             when the business changes. Each reads the business once when it
             opens, so a switch left the previous company's records on screen,

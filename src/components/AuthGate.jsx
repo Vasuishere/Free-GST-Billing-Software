@@ -5,7 +5,32 @@ import { clearSupabaseSessionCache } from '../utils/supabaseApi';
 
 const AUTH_SYNC_CHANNEL = 'fgsb_auth_sync';
 const AUTH_SYNC_STORAGE_KEY = 'fgsb_auth_sync_event';
+const ACTIVITY_STORAGE_KEY = 'fgsb_auth_last_activity';
+const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+const TOUCH_THROTTLE_MS = 60 * 1000;
+const IDLE_CHECK_MS = 10 * 1000;
 const SESSION_REVALIDATE_MS = 30_000;
+
+function readDeviceLastActivity() {
+  try {
+    const n = Number(localStorage.getItem(ACTIVITY_STORAGE_KEY) || 0);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeDeviceLastActivity(ts = Date.now()) {
+  try {
+    localStorage.setItem(ACTIVITY_STORAGE_KEY, String(ts));
+  } catch { /* localStorage blocked */ }
+}
+
+function clearDeviceLastActivity() {
+  try {
+    localStorage.removeItem(ACTIVITY_STORAGE_KEY);
+  } catch { /* localStorage blocked */ }
+}
 
 function broadcastAuthEvent(type, email = '') {
   const payload = { type, email, ts: Date.now() };
@@ -143,9 +168,29 @@ export default function AuthGate({ children }) {
   const [logoutState, setLogoutState] = useState({ busy: false, error: '' });
   const authStatusRef = useRef(auth.status);
   authStatusRef.current = auth.status;
+  const lastActivityRef = useRef(0);
+  const lastTouchRef = useRef(0);
+  const touchPromiseRef = useRef(null);
+  const touchAbortRef = useRef(null);
+  const loggingOutRef = useRef(false);
+  const idleLogoutRef = useRef(false);
 
-  const leaveToLogin = useCallback(() => {
+  const stopPendingTouch = useCallback(async () => {
+    try { touchAbortRef.current?.abort(); } catch { /* ignore */ }
+    const pending = touchPromiseRef.current;
+    if (pending) {
+      await pending.catch(() => {});
+    }
+  }, []);
+
+  const leaveToLogin = useCallback((errorMsg = '') => {
+    loggingOutRef.current = false;
+    touchAbortRef.current = null;
+    touchPromiseRef.current = null;
     clearSupabaseSessionCache();
+    clearDeviceLastActivity();
+    lastActivityRef.current = 0;
+    lastTouchRef.current = 0;
     try {
       sessionStorage.removeItem('gst_currentView');
       sessionStorage.removeItem('gst_editingBill');
@@ -154,8 +199,60 @@ export default function AuthGate({ children }) {
       }
     } catch { /* ignore */ }
     setLogoutState({ busy: false, error: '' });
-    setAuth({ status: 'unauthenticated', email: '', error: '' });
+    setAuth({ status: 'unauthenticated', email: '', error: errorMsg });
   }, []);
+
+  const performIdleLogout = useCallback(async (reason = 'Signed out after 10 minutes of inactivity. Please sign in again.') => {
+    if (idleLogoutRef.current || loggingOutRef.current || authStatusRef.current !== 'authenticated') return;
+    idleLogoutRef.current = true;
+    loggingOutRef.current = true;
+    clearDeviceLastActivity();
+    try {
+      await stopPendingTouch();
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+    } catch { /* ensure client still locks out after idle timeout */ } finally {
+      broadcastAuthEvent('logout');
+      leaveToLogin(reason);
+      idleLogoutRef.current = false;
+      loggingOutRef.current = false;
+    }
+  }, [leaveToLogin, stopPendingTouch]);
+
+  const touchSession = useCallback(async (now = Date.now()) => {
+    if (touchPromiseRef.current || idleLogoutRef.current || loggingOutRef.current || authStatusRef.current !== 'authenticated') return;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    touchAbortRef.current = controller;
+    let shouldIdleLogout = false;
+    const pending = (async () => {
+      try {
+        const res = await fetch('/api/auth/touch', {
+          method: 'POST',
+          credentials: 'include',
+          ...(controller ? { signal: controller.signal } : {}),
+        });
+        if (controller?.signal.aborted || loggingOutRef.current || idleLogoutRef.current) return;
+        if (res.status === 401) {
+          shouldIdleLogout = true;
+          return;
+        }
+        if (res.ok) {
+          lastTouchRef.current = now;
+        }
+      } catch {
+        /* transient or aborted error; local idle timer and next check still enforce timeout */
+      }
+    })();
+    touchPromiseRef.current = pending;
+    try {
+      await pending;
+    } finally {
+      if (touchPromiseRef.current === pending) touchPromiseRef.current = null;
+      if (touchAbortRef.current === controller) touchAbortRef.current = null;
+    }
+    if (shouldIdleLogout && !loggingOutRef.current && !idleLogoutRef.current) {
+      await performIdleLogout('Your session expired due to inactivity. Please sign in again.');
+    }
+  }, [performIdleLogout]);
 
   const checkSession = useCallback(async ({ background = false } = {}) => {
     if (!background) setRetryingCheck(true);
@@ -170,6 +267,26 @@ export default function AuthGate({ children }) {
         return;
       }
       if (data.authenticated) {
+        const now = Date.now();
+        const stored = readDeviceLastActivity();
+        const latestActivity = Math.max(lastActivityRef.current, stored);
+        if (latestActivity > 0 && now - latestActivity >= IDLE_TIMEOUT_MS) {
+          loggingOutRef.current = true;
+          clearDeviceLastActivity();
+          try {
+            await stopPendingTouch();
+            await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+          } catch { /* ignore */ } finally {
+            loggingOutRef.current = false;
+          }
+          broadcastAuthEvent('logout');
+          leaveToLogin('Signed out after 10 minutes of inactivity. Please sign in again.');
+          return;
+        }
+        const activeAt = latestActivity > 0 ? latestActivity : now;
+        lastActivityRef.current = activeAt;
+        if (!stored) writeDeviceLastActivity(activeAt);
+        if (!lastTouchRef.current) lastTouchRef.current = activeAt;
         try {
           if (window.location.pathname === '/login') {
             window.history.replaceState({}, '', '/dashboard');
@@ -177,7 +294,7 @@ export default function AuthGate({ children }) {
         } catch { /* ignore */ }
         setAuth({ status: 'authenticated', email: data.email || '', error: '' });
       } else if (authStatusRef.current === 'authenticated') {
-        leaveToLogin();
+        leaveToLogin('Your session has ended. Please sign in again.');
       } else {
         setAuth({ status: 'unauthenticated', email: '', error: '' });
       }
@@ -192,7 +309,7 @@ export default function AuthGate({ children }) {
     } finally {
       if (!background) setRetryingCheck(false);
     }
-  }, [leaveToLogin]);
+  }, [leaveToLogin, stopPendingTouch]);
 
   useEffect(() => {
     checkSession();
@@ -218,6 +335,11 @@ export default function AuthGate({ children }) {
     } catch { /* BroadcastChannel unavailable */ }
 
     const onStorage = (e) => {
+      if (e.key === ACTIVITY_STORAGE_KEY && e.newValue) {
+        const ts = Number(e.newValue);
+        if (Number.isFinite(ts) && ts > lastActivityRef.current) lastActivityRef.current = ts;
+        return;
+      }
       if (e.key !== AUTH_SYNC_STORAGE_KEY || !e.newValue) return;
       try { onAuthSignal(JSON.parse(e.newValue)); } catch { /* ignore */ }
     };
@@ -239,7 +361,68 @@ export default function AuthGate({ children }) {
     };
   }, [checkSession]);
 
+  useEffect(() => {
+    if (auth.status !== 'authenticated') return undefined;
+    const nowInit = Date.now();
+    const initial = Math.max(lastActivityRef.current, readDeviceLastActivity()) || nowInit;
+    lastActivityRef.current = initial;
+    if (!readDeviceLastActivity()) writeDeviceLastActivity(initial);
+    if (!lastTouchRef.current) lastTouchRef.current = initial;
+
+    const getLatestActivity = () => Math.max(lastActivityRef.current, readDeviceLastActivity());
+
+    const checkIdle = () => {
+      const now = Date.now();
+      const latest = getLatestActivity();
+      if (latest > 0 && now - latest >= IDLE_TIMEOUT_MS) {
+        performIdleLogout();
+        return;
+      }
+      if (latest > lastTouchRef.current && now - lastTouchRef.current >= TOUCH_THROTTLE_MS) {
+        touchSession(now);
+      }
+    };
+
+    const onActivity = () => {
+      const now = Date.now();
+      const latest = getLatestActivity();
+      if (latest > 0 && now - latest >= IDLE_TIMEOUT_MS) {
+        performIdleLogout();
+        return;
+      }
+      if (now - lastActivityRef.current >= 1000) {
+        lastActivityRef.current = now;
+        writeDeviceLastActivity(now);
+      }
+      if (now - lastTouchRef.current >= TOUCH_THROTTLE_MS) {
+        touchSession(now);
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') checkIdle();
+    };
+
+    const events = ['pointerdown', 'keydown', 'mousedown', 'touchstart', 'input', 'change', 'scroll'];
+    for (const ev of events) window.addEventListener(ev, onActivity, { passive: true, capture: true });
+    window.addEventListener('focus', checkIdle);
+    document.addEventListener('visibilitychange', onVisibility);
+    const idleTimer = setInterval(checkIdle, IDLE_CHECK_MS);
+
+    return () => {
+      for (const ev of events) window.removeEventListener(ev, onActivity, { capture: true });
+      window.removeEventListener('focus', checkIdle);
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearInterval(idleTimer);
+    };
+  }, [auth.status, performIdleLogout, touchSession]);
+
   const handleLoginSuccess = (email) => {
+    const now = Date.now();
+    loggingOutRef.current = false;
+    lastActivityRef.current = now;
+    lastTouchRef.current = now;
+    writeDeviceLastActivity(now);
     try {
       sessionStorage.setItem('gst_currentView', 'dashboard');
       window.history.replaceState({}, '', '/dashboard');
@@ -250,16 +433,19 @@ export default function AuthGate({ children }) {
   };
 
   const performLogout = async ({ skipGuards = false } = {}) => {
-    if (logoutState.busy) return;
+    if (logoutState.busy || loggingOutRef.current) return;
     if (!skipGuards) {
       const allowed = await runBeforeLogoutGuards();
       if (!allowed) return;
     }
+    loggingOutRef.current = true;
     setLogoutState({ busy: true, error: '' });
     try {
+      await stopPendingTouch();
       const res = await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data || data.authenticated !== false) {
+        loggingOutRef.current = false;
         setLogoutState({
           busy: false,
           error: data?.error || `Sign out failed (HTTP ${res.status || 'error'}). Your session may still be active.`,
@@ -269,6 +455,7 @@ export default function AuthGate({ children }) {
       broadcastAuthEvent('logout');
       leaveToLogin();
     } catch {
+      loggingOutRef.current = false;
       setLogoutState({
         busy: false,
         error: 'Could not reach the server to sign out. Please check your connection and retry.',

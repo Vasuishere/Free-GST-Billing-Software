@@ -6,6 +6,7 @@ import { ClipboardList, Search, X, Eye, Edit3, Copy, Ban, FileText, Download, Pr
 import ActionsMenu from './ActionsMenu';
 import { splitPurchaseTax, parseLocalDate, getPaperSize, formatCurrency } from '../utils';
 import { purchaseTotals, poStatus, poLineProgress, PO_STATUS_LABELS, purchaseLineTax } from '../utils/purchaseOrders';
+import { poPaymentSummary } from '../utils/purchasePayments';
 import { getPrintSettings } from '../utils/printSettings';
 import { addCanvasAsA4Pages, safeBreaks } from '../utils/billPdf';
 import { singleTableLines } from '../utils/invoiceFit';
@@ -18,6 +19,13 @@ const STATUS_COLORS = {
   'partly-received': { bg: 'rgba(245, 158, 11, 0.14)', color: '#f59e0b' },
   received: { bg: 'rgba(5, 150, 105, 0.14)', color: '#059669' },
   cancelled: { bg: 'rgba(100, 116, 139, 0.16)', color: '#94a3b8' },
+};
+
+const PO_PAYMENT_COLORS = {
+  Paid: { bg: 'rgba(5, 150, 105, 0.14)', color: '#059669' },
+  Partial: { bg: 'rgba(245, 158, 11, 0.14)', color: '#d97706' },
+  Unpaid: { bg: 'rgba(220, 38, 38, 0.12)', color: '#dc2626' },
+  Cancelled: { bg: 'rgba(100, 116, 139, 0.16)', color: '#94a3b8' },
 };
 
 const showDate = (d) => (d ? parseLocalDate(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
@@ -267,7 +275,12 @@ export default function PurchaseOrders({ orders, purchases, ownerProfile, onNew,
   const [statusFilter, setStatusFilter] = useState('');
   const [viewPo, setViewPo] = useState(null);
 
-  const rows = orders.map(po => ({ po, status: poStatus(po, purchases), progress: poLineProgress(po, purchases) }));
+  const rows = orders.map(po => ({
+    po,
+    status: poStatus(po, purchases),
+    progress: poLineProgress(po, purchases),
+    payment: poPaymentSummary(po, purchases),
+  }));
   const q = search.trim().toLowerCase();
   const filtered = rows.filter(({ po, status }) =>
     (!statusFilter || status === statusFilter) &&
@@ -337,15 +350,17 @@ export default function PurchaseOrders({ orders, purchases, ownerProfile, onNew,
                   <th>Expected</th>
                   <th style={{ textAlign: 'right' }}>Total</th>
                   <th>Status</th>
+                  <th>Payment</th>
                   <th className="col-center">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.map(({ po, status, progress }) => {
+                {filtered.map(({ po, status, progress, payment }) => {
                   // Received and cancelled orders are read-only: View and
                   // Duplicate, as for a converted quotation.
                   const readOnly = status === 'received' || status === 'cancelled';
                   const sc = STATUS_COLORS[status];
+                  const pc = PO_PAYMENT_COLORS[payment.status] || PO_PAYMENT_COLORS.Unpaid;
                   return (
                     <tr key={po.id}>
                       <td><span className="invoice-badge">{po.poNumber}</span></td>
@@ -358,6 +373,20 @@ export default function PurchaseOrders({ orders, purchases, ownerProfile, onNew,
                         {status === 'partly-received' && progress.totalPending > 0 && (
                           <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
                             {progress.totalReceived}/{progress.totalOrdered} received · {progress.totalPending} pending
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <span
+                          className="type-badge"
+                          style={{ background: pc.bg, color: pc.color }}
+                          title={payment.pendingCompletion ? 'Payment status cannot be Paid until the purchase order is fully received' : undefined}
+                        >
+                          {payment.label}
+                        </span>
+                        {payment.pendingCompletion && payment.paid > 0.005 && (
+                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                            Order pending completion
                           </div>
                         )}
                       </td>
@@ -390,7 +419,7 @@ export default function PurchaseOrders({ orders, purchases, ownerProfile, onNew,
       </div>
 
       {view && (() => {
-        const { po, status, progress } = view;
+        const { po, status, progress, payment } = view;
         const linkedBills = (purchases || []).filter((b) => po?.id && b?.fromPo === po.id);
         const showProgress = progress.totalReceived > 0;
         const t = purchaseTotals(po.items);
@@ -406,7 +435,7 @@ export default function PurchaseOrders({ orders, purchases, ownerProfile, onNew,
                 <button className="icon-btn" onClick={close} title="Close" aria-label="Close"><X size={18} /></button>
               </div>
               <div style={{ fontSize: '0.85rem', ...muted, marginBottom: '1rem' }}>
-                {showDate(po.date)}{po.expectedDate ? ` · Expected by ${showDate(po.expectedDate)}` : ''} · {PO_STATUS_LABELS[status]} · {po.interstate ? 'Inter-state (IGST)' : 'Within the state (CGST + SGST)'}
+                {showDate(po.date)}{po.expectedDate ? ` · Expected by ${showDate(po.expectedDate)}` : ''} · {PO_STATUS_LABELS[status]} · Payment: {payment.label} · {po.interstate ? 'Inter-state (IGST)' : 'Within the state (CGST + SGST)'}
               </div>
               <div style={{ background: 'var(--bg-secondary)', padding: '0.75rem 1rem', borderRadius: 6, marginBottom: '1rem' }}>
                 <div style={{ fontSize: '0.72rem', ...muted, textTransform: 'uppercase', marginBottom: 4 }}>Supplier</div>

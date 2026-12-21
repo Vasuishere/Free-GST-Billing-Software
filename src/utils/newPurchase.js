@@ -3,6 +3,8 @@
 // (components/PurchaseBills.jsx). Kept apart so App does not load that screen.
 export const NEW_PURCHASE_KEY = 'gst_newPurchase';
 export const NEW_PURCHASE_EVENT = 'fgsb:new-purchase';
+export const OPEN_PURCHASE_KEY = 'gst_openPurchaseId';
+export const OPEN_PURCHASE_EVENT = 'fgsb:open-purchase';
 
 // Reads and clears the flag: true once per request.
 export const takeNewPurchase = () => {
@@ -11,4 +13,12 @@ export const takeNewPurchase = () => {
     sessionStorage.removeItem(NEW_PURCHASE_KEY);
     return on;
   } catch { return false; }
+};
+
+export const takeOpenPurchase = () => {
+  try {
+    const id = sessionStorage.getItem(OPEN_PURCHASE_KEY) || '';
+    sessionStorage.removeItem(OPEN_PURCHASE_KEY);
+    return id;
+  } catch { return ''; }
 };

@@ -6,6 +6,7 @@ import { saveBill, saveProduct, deleteBill, applyStockChanges, getNextInvoiceNum
 import { trackedStock, clientPaperPrefs, clientPaperOptions, INVOICE_TYPES, isModuleEnabled, businessKeyOf, GST_DOC_NUMBER, COUNTRIES, deliveryChargeLine, stockEffect, appliedStock, stockDelta, generateEWayBillJSON, formatCurrency, getCountryConfig, getStatesForCountry, getAllUnits, addCustomUnit, removeCustomUnit, getCountriesForRegion, TDS_SECTIONS, TCS_SECTIONS, REMOVED_TCS_SECTIONS, TDS_SECTIONS_2025, TCS_SECTIONS_2025, tdsSectionsFor, tcsSectionsFor, movedSection, sectionOptionLabel, TERMS_PRESETS, getActiveAccounts, getDefaultAccount, getAccountById, getDefaultUnitForMode, filterUnitsByMode, PAPER_SIZES, getPaperSize, computeInvoiceTotals, calculateLineItemTax, GST_SPLIT_EXACT, clientYearToDate, htmlHasText, ORDER_DETAIL_FIELDS, customFieldsOf, invoiceOptionOn, DEFAULT_DECLARATION, decodeGstin, safePageBoundaries, localToday, toLocalIsoDate, parseLocalDate, paymentStatusFor, getStateCode, SALES_INVOICE_TYPES, spreadBillDiscount, amountDue, withReceivedNow, receivedNowPayment, hasProfileDetails, hasSellerIdentity, findMatchingProfile } from '../utils';
 import { receiptForPayment, withNextReceiptNo } from '../utils/bankMatch';
 import { PAID_MODES, lastPaidMode, rememberPaidMode } from './askPaidMode';
+import AccountPicker from './AccountPicker';
 import { getPrintSettings, savePrintSettings } from '../utils/printSettings';
 import { BUSINESS_SETTINGS_EVENT } from '../utils/businessSwitch';
 import { registerBeforeLogout } from '../utils/authGuards';
@@ -1079,7 +1080,7 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
   // first recorded) across saves, so a re-save or an auto-save replaces it
   // instead of adding another; receivedReceipt is the receipt last written.
   // v1.10.86 - a new invoice: how it was paid as Settings says, else the last one used.
-  const [receivedNow, setReceivedNow] = useState(() => ({ amount: '', mode: blankNew ? startPaidMode(localStart, lastPaidMode(), PAID_MODES) : lastPaidMode() }));
+  const [receivedNow, setReceivedNow] = useState(() => ({ amount: '', mode: blankNew ? startPaidMode(localStart, lastPaidMode(), PAID_MODES) : lastPaidMode(), accountId: '' }));
   const openedPaidMode = useRef(receivedNow.mode);
   const receivedPay = useRef(null);
   const receivedReceipt = useRef('');
@@ -3069,7 +3070,7 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
     // was opened (those are shown, not changed, here). Its date is the
     // invoice date.
     const nowBase = canReceiveNow
-      ? receivedNowPayment({ id: ownNowId, amount: receivedNow.amount, mode: receivedNow.mode, date: details.invoiceDate, recordedAt: receivedPay.current?.recordedAt })
+      ? receivedNowPayment({ id: ownNowId, amount: receivedNow.amount, mode: receivedNow.mode, accountId: receivedNow.accountId, date: details.invoiceDate, recordedAt: receivedPay.current?.recordedAt })
       : null;
     // v1.10.86 (#202) - its receipt takes the next number of the RCP series,
     // reserved once (the first save with the amount) and kept on re-saves.
@@ -5892,6 +5893,9 @@ export default function InvoiceGenerator({ onBack, onNew, onDocumentTypeChange, 
                   style={{ width: 150 }}>
                   {PAID_MODES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                 </select>
+                <AccountPicker mode={receivedNow.mode} value={receivedNow.accountId || ''} id="received-now-account"
+                  onChange={(v) => setReceivedNow(prev => ({ ...prev, accountId: v }))}
+                  style={{ marginBottom: 0, minWidth: 160 }} />
                 <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
                   {Number(receivedNow.amount) > receivableNow + 0.01
                     ? 'More than the balance: the extra is kept as the client\'s credit.'

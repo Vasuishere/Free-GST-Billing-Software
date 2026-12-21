@@ -989,12 +989,13 @@ export const withReceivedNow = (payments, ownId, payment) => [
   ...(payment ? [payment] : []),
 ];
 // The payment itself, with the fields the Dashboard's Record Payment gives one.
-export const receivedNowPayment = ({ id, amount, mode, date, recordedAt }) => {
+export const receivedNowPayment = ({ id, amount, mode, accountId, date, recordedAt }) => {
   const amt = Math.round((Number(amount) || 0) * 100) / 100;
   if (!(amt > 0)) return null;
   return {
     id: id || 'pay_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     amount: amt, date: date || localToday(), mode: mode || 'cash',
+    ...(accountId && mode !== 'cash' ? { accountId } : {}),
     note: 'Received with the invoice', recordedAt: recordedAt || new Date().toISOString(),
   };
 };
@@ -2883,6 +2884,11 @@ export const amountDue = (bill) => {
   const tds = Number(bill?.data?.totals?.tdsAmount) || 0;
   return Math.round((total - Math.min(Math.max(0, tds), total)) * 100) / 100;
 };
+export const hasInvoicePayment = (bill) => {
+  const payments = Array.isArray(bill?.payments) ? bill.payments : [];
+  return payments.some((p) => (Number(p?.amount) || 0) > 0.005) || (Number(bill?.paidAmount) || 0) > 0.005;
+};
+
 // Status a bill's payments put it in (cancelled is never decided here).
 export const paymentStatusFor = (bill, paid) => {
   const due = amountDue(bill);

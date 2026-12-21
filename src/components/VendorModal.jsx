@@ -207,6 +207,9 @@ export default function VendorModal({ show, onClose, onSave, vendor, isEditing, 
   const validate = () => {
     const next = {};
     if (!form.name.trim()) next.name = 'Company / vendor name is required.';
+    if (!form.phone.trim() && !form.email.trim()) {
+      next.contact = 'Provide either a phone number or an email address.';
+    }
     if (form.email.trim() && !EMAIL_RE.test(form.email.trim())) {
       next.email = 'Enter a valid email address.';
     }
@@ -343,15 +346,15 @@ export default function VendorModal({ show, onClose, onSave, vendor, isEditing, 
           </div>
 
           <div className="form-group">
-            <label className="form-label">Email</label>
+            <label className="form-label">Email <span className="text-muted" style={{ fontWeight: 400 }}>(phone or email *)</span></label>
             <input
               type="email"
               className="form-input"
-              style={errors.email ? { borderColor: '#dc2626' } : undefined}
+              style={errors.email || errors.contact ? { borderColor: '#dc2626' } : undefined}
               value={form.email}
               onChange={(e) => {
                 setForm((prev) => ({ ...prev, email: e.target.value }));
-                if (errors.email) setErrors((prev) => ({ ...prev, email: '' }));
+                if (errors.email || errors.contact) setErrors((prev) => ({ ...prev, email: '', contact: '' }));
               }}
               placeholder="accounts@vendor.com"
             />
@@ -359,15 +362,24 @@ export default function VendorModal({ show, onClose, onSave, vendor, isEditing, 
           </div>
 
           <div className="form-group">
-            <label className="form-label">Phone</label>
+            <label className="form-label">Phone <span className="text-muted" style={{ fontWeight: 400 }}>(phone or email *)</span></label>
             <input
               type="tel"
               className="form-input"
+              style={errors.contact ? { borderColor: '#dc2626' } : undefined}
               value={form.phone}
-              onChange={(e) => setForm((prev) => ({ ...prev, phone: e.target.value }))}
+              onChange={(e) => {
+                setForm((prev) => ({ ...prev, phone: e.target.value }));
+                if (errors.contact) setErrors((prev) => ({ ...prev, contact: '' }));
+              }}
               placeholder="+91 98765 43210"
             />
           </div>
+          {errors.contact && (
+            <small style={{ color: '#dc2626', fontSize: '0.75rem', gridColumn: 'span 2', marginTop: '-0.35rem' }} role="alert">
+              {errors.contact}
+            </small>
+          )}
 
           {/* Address */}
           <div style={{ gridColumn: 'span 2', borderTop: '1px solid var(--border)', paddingTop: '0.75rem' }}>
