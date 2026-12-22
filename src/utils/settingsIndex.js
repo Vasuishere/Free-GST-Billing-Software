@@ -20,6 +20,7 @@ export const SETTINGS_TABS = [
   ['tab-print',    'Print & PDF',        ['section-print']],
   ['tab-features', 'Features',           ['section-modules', 'section-costcentres', 'section-stock', 'section-reminders']],
   ['tab-privacy',  'Privacy & Security', ['section-lock', 'section-phone', 'section-privacy']],
+  ['tab-users',    'User Access',        ['section-users']],
   // v1.10.88 - one Backups card; section-backupzip and section-data are its rows.
   ['tab-data',     'Data & Backups',     ['section-backups', 'section-backupzip', 'section-data', 'section-books', 'section-cloud']],
   ['tab-look',     'Appearance',         ['section-appearance']],
@@ -63,6 +64,7 @@ export const SETTINGS_ITEMS = [
   { label: 'Low-stock alerts', id: 'section-stock', k: 'low stock alert threshold reorder' },
   { label: 'Reminders', id: 'section-reminders', k: 'reminders notifications bell alerts red dots switch off quotation challan credit limit bank tds advance tax backup' },
   { label: 'App lock / PIN', id: 'section-lock', k: 'pin password lock security' },
+  { label: 'User Access & Roles', id: 'section-users', k: 'users permissions roles staff password email access control' },
   { label: 'Phone or tablet', id: 'section-phone', k: 'phone mobile tablet pair qr wifi' },
   { label: 'Privacy & internet', id: 'section-privacy', k: 'offline mode internet privacy' },
   { label: 'Daily backups', id: 'section-backups', k: 'backup now restore daily automatic snapshot folder' },

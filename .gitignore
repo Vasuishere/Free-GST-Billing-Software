@@ -21,13 +21,31 @@ release-build
 .env
 .env.*
 !.env.example
+.vercel/
 
-# Invoice data (personal/financial - keep local only)
+# Database files, keys, certificates & local auth/billing data (never commit)
 data/
 Saved Invoices/
 Trash/
-# Backup ZIPs land here when Windows blocks the Documents folder (ERR-120).
-/backups/
+backups/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.dump
+*.bak
+*.hex
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.csr
+*.jks
+rbac-users.json
+vendor_key.hex
+*.zip
 
 # AI assistant context
 .claude/

@@ -9,6 +9,7 @@ import { toast } from './Toast';
 import HelpButton from './HelpButton';
 import { spotlight } from '../utils/spotlight';
 import { SETTINGS_ITEMS, tabName } from '../utils/settingsIndex';
+import { canAccessSection, canAccessView, isUserAdmin, sectionForInvoiceType } from '../utils/rbac';
 
 /*
  * v1.10.86 - the quick search (Ctrl+K, and the "Search…" box),
@@ -24,7 +25,7 @@ const RECORDS_PER_KIND = 10;
 const GUIDE_LABEL = 'Read the guide (opens in your browser, needs internet)';
 
 export default function QuickSearch({
-  onClose, navItems, topIds, updateInfo,
+  onClose, navItems, topIds, updateInfo, authUser = null,
   onNewInvoice, onEditInvoice, onView, onSettings, onDarkMode, onShortcuts, onUpdate, onOpenDocs,
   onNewPurchase, onRecordPayment, onNewClient, onNewExpense, onCashEntry,
 }) {
@@ -45,15 +46,26 @@ export default function QuickSearch({
 
   // A screen switched off in Settings -> Features is not opened (App would
   // send it back to the Dashboard): Features opens instead, with a word why.
-  const canOpen = (view) => view === 'settings' || view === 'support' || navItems.some((i) => i.id === view);
+  const canOpen = (view, invoiceType = '') => (
+    canAccessView(authUser, view, { invoiceType })
+    && (view === 'settings' || view === 'support' || navItems.some((i) => i.id === view))
+  );
   const takeMeThere = ({ view, section, find, click, action }) => {
     if (action === 'customise-menu') openCustomiseMenu();
     else if (action === 'dark-mode') onDarkMode();
     else if (action === 'shortcuts') onShortcuts();
     if (!view) return;
-    if (!canOpen(view)) {
-      onSettings('section-modules');
-      toast(`${VIEW_LABELS[view]} is switched off. Turn it on here, under Features.`, 'info', 6000);
+    if (!canAccessView(authUser, view, { invoiceType: action === 'new-invoice' ? 'tax-invoice' : '' })) {
+      toast('You do not have permission to access that section.', 'warning');
+      return;
+    }
+    if (!canOpen(view, action === 'new-invoice' ? 'tax-invoice' : '')) {
+      if (canAccessSection(authUser, 'settings')) {
+        onSettings('section-modules');
+        toast(`${VIEW_LABELS[view]} is switched off. Turn it on here, under Features.`, 'info', 6000);
+      } else {
+        toast(`${VIEW_LABELS[view]} is currently disabled.`, 'info');
+      }
       return;
     }
     if (action === 'new-invoice') onNewInvoice();
@@ -64,57 +76,70 @@ export default function QuickSearch({
   };
 
   const actions = useMemo(() => {
-    const acts = [{ label: 'New Invoice', hint: 'Ctrl+N', run: onNewInvoice }];
-    // v1.10.88 - the other everyday jobs, when their screen is on.
-    const on = (id) => navItems.some((i) => i.id === id);
-    if (on('purchases') && onNewPurchase) acts.push({ label: 'New purchase bill', hint: 'Ctrl+Alt+N', run: onNewPurchase });
-    if (on('receipts') && onRecordPayment) acts.push({ label: 'Record payment (new receipt)', run: onRecordPayment });
+    const acts = [];
+    if (canAccessSection(authUser, 'sales')) {
+      acts.push({ label: 'New Invoice', hint: 'Ctrl+N', run: onNewInvoice });
+    }
+    // v1.10.88 - the other everyday jobs, when their screen is on and permitted.
+    const on = (id, section) => navItems.some((i) => i.id === id) && (!section || canAccessSection(authUser, section));
+    if (on('purchases', 'purchases') && onNewPurchase) acts.push({ label: 'New purchase bill', hint: 'Ctrl+Alt+N', run: onNewPurchase });
+    if (on('receipts', 'receipts') && onRecordPayment) acts.push({ label: 'Record payment (new receipt)', run: onRecordPayment });
     // v1.10.88 - quick adds: a window over this screen (client, receipt), or
     // the screen with its form ready (expense, cash).
-    if (on('clients') && onNewClient) acts.push({ label: 'New client', run: onNewClient });
-    if (on('expenses') && onNewExpense) acts.push({ label: 'New expense', run: onNewExpense });
-    if (on('cashbook') && onCashEntry) acts.push({ label: 'Cash in / out (cash book entry)', run: onCashEntry });
-    if (on('reports')) acts.push({ label: 'Check my books', run: () => { onView('reports'); spotlight({ text: 'Check my books', click: true }); } });
+    if (on('clients', 'clients') && onNewClient) acts.push({ label: 'New client', run: onNewClient });
+    if (on('expenses', 'expenses') && onNewExpense) acts.push({ label: 'New expense', run: onNewExpense });
+    if (on('cashbook', 'cashbook') && onCashEntry) acts.push({ label: 'Cash in / out (cash book entry)', run: onCashEntry });
+    if (on('reports', 'reports')) acts.push({ label: 'Check my books', run: () => { onView('reports'); spotlight({ text: 'Check my books', click: true }); } });
     navItems.forEach((item) => {
-      if (item.id !== 'new') acts.push({ label: `Go to ${item.label}`, run: item.onClick || (() => onView(item.id)) });
+      if (item.id !== 'new' && canAccessView(authUser, item.view || item.id)) {
+        acts.push({ label: `Go to ${item.label}`, run: item.onClick || (() => onView(item.id)) });
+      }
     });
-    acts.push({ label: 'Go to Settings', run: () => onView('settings') });
+    if (canAccessSection(authUser, 'settings')) acts.push({ label: 'Go to Settings', run: () => onView('settings') });
     // v1.10.86 - 'Go to Control Panel' went: its jobs are Settings jumps (utils/settingsIndex.js).
-    acts.push({ label: 'Go to Support & About', run: () => onView('support') });
+    if (canAccessSection(authUser, 'support')) acts.push({ label: 'Go to Support & About', run: () => onView('support') });
     if (topIds.includes('guide')) acts.push({ label: 'Open the User Guide', run: onOpenDocs });
     acts.push({ label: 'Toggle dark mode', run: onDarkMode });
     acts.push({ label: 'Show keyboard shortcuts', hint: 'Ctrl+/', run: onShortcuts });
     if (updateInfo?.updateAvailable) acts.push({ label: `View update — v${updateInfo.latest}`, run: onUpdate });
     return acts;
-  }, [navItems, topIds, updateInfo, onNewInvoice, onNewPurchase, onRecordPayment, onNewClient, onNewExpense, onCashEntry, onView, onOpenDocs, onDarkMode, onShortcuts, onUpdate]);
+  }, [authUser, navItems, topIds, updateInfo, onNewInvoice, onNewPurchase, onRecordPayment, onNewClient, onNewExpense, onCashEntry, onView, onOpenDocs, onDarkMode, onShortcuts, onUpdate]);
 
   const records = useMemo(() => ({
     // v1.10.5 - an invoice opens for editing, as a Dashboard row click does.
-    invoices: corpus.bills.map((b) => ({
-      name: b.invoiceNumber || '', label: `📄 ${b.invoiceNumber || 'INV-?'} — ${b.clientName || 'No client'}`,
-      hint: b.invoiceDate ? new Date(b.invoiceDate).toLocaleDateString('en-IN') : '', run: () => onEditInvoice(b),
-    })),
-    clients: corpus.clients.map((c) => ({
+    invoices: corpus.bills
+      .filter((b) => canAccessSection(authUser, sectionForInvoiceType(b.invoiceType || b.data?.invoiceType)))
+      .map((b) => ({
+        name: b.invoiceNumber || '', label: `📄 ${b.invoiceNumber || 'INV-?'} — ${b.clientName || 'No client'}`,
+        hint: b.invoiceDate ? new Date(b.invoiceDate).toLocaleDateString('en-IN') : '', run: () => onEditInvoice(b),
+      })),
+    clients: canAccessSection(authUser, 'clients') ? corpus.clients.map((c) => ({
       name: c.name || '', label: `👤 ${c.name} — client${c.gstin ? ' · GSTIN: ' + c.gstin : ''}`,
       hint: c.phone || c.email || '', run: () => onView('clients'),
-    })),
+    })) : [],
     // v1.10.83 - a product result opens Products, so none while it is hidden.
-    products: navItems.some((i) => i.id === 'inventory') ? corpus.products.map((p) => ({
+    products: canAccessSection(authUser, 'inventory') && navItems.some((i) => i.id === 'inventory') ? corpus.products.map((p) => ({
       name: p.name || '', label: `📦 ${p.name} — product${p.hsn ? ' · HSN: ' + p.hsn : ''}`,
       hint: trackedStock(p) === null ? '' : trackedStock(p) + ' in stock', run: () => onView('inventory'),
     })) : [],
-  }), [corpus, navItems, onEditInvoice, onView]);
+  }), [authUser, corpus, navItems, onEditInvoice, onView]);
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
     const has = (a) => !q || a.label.toLowerCase().includes(q);
     const screens = actions.filter(has);
     // v1.10.88 - the same list as the search box at the top of Settings.
-    const settings = SETTINGS_ITEMS.filter((s) => !q || `${s.label} ${s.k || ''}`.toLowerCase().includes(q))
-      .map((s) => ({ label: `⚙️ Settings → ${tabName(s.id)} → ${s.label}`, run: () => takeMeThere({ view: 'settings', section: s.id, find: s.find }) }));
-    const howTo = matchHowTo(q).map((h) => ({
-      label: h.q, sub: `Opens ${whereLabel(h.go)}`, guide: h.doc, how: true, run: () => takeMeThere(h.go),
-    }));
+    const adminUser = isUserAdmin(authUser);
+    const settings = canAccessSection(authUser, 'settings')
+      ? SETTINGS_ITEMS
+          .filter((s) => (adminUser || s.id !== 'section-users') && (!q || `${s.label} ${s.k || ''}`.toLowerCase().includes(q)))
+          .map((s) => ({ label: `⚙️ Settings → ${tabName(s.id)} → ${s.label}`, run: () => takeMeThere({ view: 'settings', section: s.id, find: s.find }) }))
+      : [];
+    const howTo = matchHowTo(q)
+      .filter((h) => !h.go?.view || canAccessView(authUser, h.go.view, { invoiceType: h.go?.action === 'new-invoice' ? 'tax-invoice' : '' }))
+      .map((h) => ({
+        label: h.q, sub: `Opens ${whereLabel(h.go)}`, guide: h.doc, how: true, run: () => takeMeThere(h.go),
+      }));
     const shownDocs = new Set(howTo.map((h) => h.guide));
     const help = matchHelp(q, HELP_INDEX).filter((x) => !shownDocs.has(x.doc)).map((x) => ({
       label: x.title, sub: x.page, hint: 'Opens in your browser', doc: true, run: () => openGuide(x.doc),

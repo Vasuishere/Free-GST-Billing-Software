@@ -46,6 +46,8 @@ import { batchesOn } from './useBatchStock'; // v1.10.88 (#229)
 import ComboInput from './ComboInput';
 import { TaxRatesSetting, RoundOffSetting } from './InvoiceDefaults';
 import { SETTINGS_TABS, ALL_SECTIONS, tabOf, tabName, sectionsOf, searchSettings, ADD_BUSINESS_KEY } from '../utils/settingsIndex';
+import { isUserAdmin } from '../utils/rbac';
+import UserAccessSettings from './UserAccessSettings';
 import { spotlight } from '../utils/spotlight';
 import { markBackupCopied } from '../utils/backupReminder';
 
@@ -62,12 +64,14 @@ const SETTINGS_TAB_DOCS = {
   'section-invnumber': 'settings#invoice-numbers', 'section-taxrates': 'settings#tax-rates', 'section-roundoff': 'settings#round-off',
   'section-terms': 'settings#terms', 'section-newinvoice': 'settings#new-invoice', 'section-print': 'print-settings', 'section-modules': 'settings#features',
   'section-stock': 'settings#stock', 'section-region': 'settings#region', 'section-lock': 'settings#lock', 'section-phone': 'phone', 'section-privacy': 'security#offline-mode',
+  'section-users': 'settings#user-access',
   'section-backups': 'backup#automatic-backups', 'section-books': 'backup#close-books', 'section-cloud': 'settings#google-drive', 'section-data': 'backup#export-import',
   'section-updates': 'settings#updates', 'section-app': 'settings#restart', 'section-backupzip': 'backup#backup-zip', 'section-appearance': 'settings#appearance',
   'section-reminders': 'settings#reminders',
 };
 
-export default function SettingsView({ onSaved, onOpenTrash }) {
+export default function SettingsView({ onSaved, onOpenTrash, authUser = null }) {
+  const adminUser = isUserAdmin(authUser);
   const [profile, setProfile] = useState({
     businessName: '', address: '', state: '', gstin: '', pan: '',
     email: '', phone: '', bankName: '', accountNumber: '', ifsc: '',
@@ -81,15 +85,20 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
   const TAB_KEY = 'gst_settingsTab';
   // `activeSection` holds the open TAB's id; setActiveSection takes a tab or
   // a section id (a section: its tab opens and the page scrolls to it).
+  const visibleTabs = SETTINGS_TABS.filter(([id]) => adminUser || id !== 'tab-users');
   const [activeSection, setActiveSectionState] = useState(() => {
-    try { return tabOf(sessionStorage.getItem(TAB_KEY)); } catch { return SETTINGS_TABS[0][0]; }
+    try {
+      const t = tabOf(sessionStorage.getItem(TAB_KEY));
+      return !adminUser && t === 'tab-users' ? SETTINGS_TABS[0][0] : t;
+    } catch { return SETTINGS_TABS[0][0]; }
   });
   const scrollToSection = (id) => {
     if (!ALL_SECTIONS.includes(id) || id === sectionsOf(tabOf(id))[0]) return;
     setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
   };
   const setActiveSection = (id) => {
-    const tab = tabOf(id);
+    const rawTab = tabOf(id);
+    const tab = !adminUser && rawTab === 'tab-users' ? SETTINGS_TABS[0][0] : rawTab;
     setActiveSectionState(tab);
     try { sessionStorage.setItem(TAB_KEY, tab); } catch { /* storage blocked */ }
     scrollToSection(id);
@@ -98,7 +107,7 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
   // that match (utils/settingsIndex.js, the same list as Ctrl+K); a click
   // opens the tab, scrolls to the card and outlines it (or the box in it).
   const [findText, setFindText] = useState('');
-  const found = searchSettings(findText);
+  const found = searchSettings(findText).filter((item) => adminUser || item.id !== 'section-users');
   const jumpTo = (item) => {
     setFindText('');
     setActiveSection(item.id);
@@ -968,7 +977,7 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
         <nav className="settings-jumpnav" aria-label="Settings sections" style={{
           display: 'flex', gap: '0.3rem', flexWrap: 'wrap', alignItems: 'center',
         }}>
-          {SETTINGS_TABS.map(([id, label]) => {
+          {visibleTabs.map(([id, label]) => {
             const active = activeSection === id;
             return (
               <a key={id} href={`#${id}`} title={`Show the ${label} settings`}
@@ -1214,6 +1223,7 @@ export default function SettingsView({ onSaved, onOpenTrash }) {
       <div id="section-privacy" className="glass-panel p-6 mb-6" style={{ order: 7 }}>
         <PrivacyInternet />
       </div>
+      {adminUser && <UserAccessSettings adminEmail={authUser?.primaryAdminEmail || authUser?.email} />}
       <div id="section-appearance" className="glass-panel p-6 mb-6" style={{ order: 10 }}>
         <AppearanceSettings />
       </div>

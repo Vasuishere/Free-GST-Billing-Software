@@ -268,6 +268,24 @@ create trigger trg_company_documents_updated_at
   before update on public.company_documents
   for each row execute function public.set_updated_at();
 
+-- 11b. Server-only RBAC Users (inaccessible to anon/authenticated; accessed via service_role only)
+create table if not exists public.rbac_users (
+  id text not null,
+  company_id uuid not null references public.companies(id) on delete cascade,
+  email text not null,
+  name text not null default '',
+  permissions jsonb not null default '[]'::jsonb,
+  password_hash text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (company_id, id),
+  unique (company_id, email)
+);
+drop trigger if exists trg_rbac_users_updated_at on public.rbac_users;
+create trigger trg_rbac_users_updated_at
+  before update on public.rbac_users
+  for each row execute function public.set_updated_at();
+
 -- 12. Atomic counter increment RPC (multi-device safe invoice/PO/DN numbering)
 create or replace function public.increment_meta_counter(p_company_id uuid, p_key text)
 returns integer
@@ -525,6 +543,9 @@ alter table public.purchase_orders enable row level security;
 alter table public.expenses enable row level security;
 alter table public.receipts enable row level security;
 alter table public.company_documents enable row level security;
+alter table public.rbac_users enable row level security;
+revoke all on table public.rbac_users from public, anon, authenticated;
+grant select, insert, update, delete on table public.rbac_users to service_role;
 drop policy if exists "material_id_counters_select_public" on public.material_id_counters;
 create policy "material_id_counters_select_public" on public.material_id_counters
   for select to anon, authenticated using (true);
@@ -550,7 +571,7 @@ declare
 begin
   foreach tbl in array array[
     'clients', 'vendors', 'products', 'bills', 'purchases',
-    'purchase_orders', 'expenses', 'receipts', 'company_documents'
+    'purchase_orders', 'expenses', 'receipts'
   ] loop
     execute format('drop policy if exists "%s_select_member" on public.%I', tbl, tbl);
     execute format('drop policy if exists "%s_insert_member" on public.%I', tbl, tbl);
@@ -559,4 +580,13 @@ begin
     execute format('drop policy if exists "%s_public_all" on public.%I', tbl, tbl);
     execute format('create policy "%s_public_all" on public.%I for all to anon, authenticated using (true) with check (true)', tbl, tbl);
   end loop;
+  drop policy if exists "company_documents_select_member" on public.company_documents;
+  drop policy if exists "company_documents_insert_member" on public.company_documents;
+  drop policy if exists "company_documents_update_member" on public.company_documents;
+  drop policy if exists "company_documents_delete_admin" on public.company_documents;
+  drop policy if exists "company_documents_public_all" on public.company_documents;
+  create policy "company_documents_public_all" on public.company_documents
+    for all to anon, authenticated
+    using (collection <> 'rbac-users')
+    with check (collection <> 'rbac-users');
 end $$;

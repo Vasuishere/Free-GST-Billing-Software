@@ -75,6 +75,13 @@ import { isOfflineMode } from './utils/offlineMode';
 import { startView } from './utils/listPrefs';
 import { invoiceEditorFromPath, invoiceEditorPath, pathForView, viewForPath } from './utils/routes';
 import { NEW_PURCHASE_KEY, NEW_PURCHASE_EVENT, OPEN_PURCHASE_KEY, OPEN_PURCHASE_EVENT } from './utils/newPurchase';
+import {
+  canAccessSection,
+  canAccessView,
+  firstAllowedView,
+  isUserAdmin,
+  sectionForInvoiceType,
+} from './utils/rbac';
 import { backupReminder, readBackupCopy, snoozeBackupReminder } from './utils/backupReminder';
 import BackupReminder from './components/BackupReminder';
 // v1.10.88 - more reminders in the bell, each with a switch in Settings -> Features -> Reminders.
@@ -126,7 +133,28 @@ const fromControlPanel = (view) => {
   return 'settings';
 };
 
-function App({ userEmail = '', onLogout = null } = {}) {
+function App({ userEmail = '', authUser = null, onLogout = null } = {}) {
+  const effectiveAuth = useMemo(() => {
+    if (authUser) return authUser;
+    const clean = String(userEmail || '').trim().toLowerCase();
+    const admin = !clean;
+    return { email: clean, name: '', isAdmin: admin, role: admin ? 'admin' : 'user', permissions: admin ? null : [], primaryAdminEmail: '' };
+  }, [authUser, userEmail]);
+  const isAdmin = isUserAdmin(effectiveAuth);
+  const canView = useCallback(
+    (view, opts = {}) => canAccessView(effectiveAuth, view, opts),
+    [effectiveAuth],
+  );
+  const canSection = useCallback(
+    (sectionId) => canAccessSection(effectiveAuth, sectionId),
+    [effectiveAuth],
+  );
+  const enabledModules = getEnabledModules();
+  const enabledModulesKey = JSON.stringify(enabledModules);
+  const fallbackView = useMemo(
+    () => firstAllowedView(effectiveAuth, JSON.parse(enabledModulesKey)),
+    [effectiveAuth, enabledModulesKey],
+  );
   // v1.10.86 - the second first-run window (SetupWizard: business type, paper,
   // language) is gone; the welcome asks the business type itself.
   const [currentView, setCurrentView] = useState(() => {
@@ -161,6 +189,10 @@ function App({ userEmail = '', onLogout = null } = {}) {
   });
 
   const openInventoryTimeline = (productId = '') => {
+    if (!canView('inventoryTimeline')) {
+      toast('You do not have permission to access Warehouse & Stock Timeline.', 'warning');
+      return;
+    }
     const id = typeof productId === 'string' ? productId : '';
     setTimelineProductId(id);
     const path = pathForView('inventoryTimeline');
@@ -177,6 +209,17 @@ function App({ userEmail = '', onLogout = null } = {}) {
     const nextView = pathForView(view) ? view : viewForPath(view);
     const path = pathForView(nextView);
     if (!path) return;
+    if (!canView(nextView, { invoiceType: nextView === 'new' ? (newInvoiceType || 'tax-invoice') : '' })) {
+      if (!replace) toast('You do not have permission to access that section.', 'warning');
+      if (fallbackView && fallbackView !== nextView) {
+        const fbPath = pathForView(fallbackView);
+        try {
+          if (fbPath && window.location.pathname !== fbPath) window.history.replaceState({}, '', fbPath);
+        } catch { /* ignore */ }
+        setCurrentView(fallbackView);
+      }
+      return;
+    }
     try {
       if (window.location.pathname !== path) {
         window.history[replace ? 'replaceState' : 'pushState']({}, '', path);
@@ -186,6 +229,10 @@ function App({ userEmail = '', onLogout = null } = {}) {
   };
 
   const navigateToInvoiceEditor = (type, id = null, { replace = false } = {}) => {
+    if (!canView('new', { invoiceType: type || 'tax-invoice' })) {
+      toast('You do not have permission to access that section.', 'warning');
+      return;
+    }
     const path = invoiceEditorPath(type, id);
     try {
       if (window.location.pathname !== path) {
@@ -238,13 +285,18 @@ function App({ userEmail = '', onLogout = null } = {}) {
     const onPopState = () => {
       const view = viewForPath(window.location.pathname);
       if (view) {
-        if (view === 'new') setNewInvoiceType(invoiceEditorFromPath(window.location.pathname)?.type || '');
+        const routeType = view === 'new' ? (invoiceEditorFromPath(window.location.pathname)?.type || '') : '';
+        if (!canView(view, { invoiceType: routeType })) {
+          if (fallbackView) navigateToView(fallbackView, { replace: true });
+          return;
+        }
+        if (view === 'new') setNewInvoiceType(routeType);
         if (view === 'inventoryTimeline') {
           try { setTimelineProductId(new URLSearchParams(window.location.search).get('product') || ''); } catch { setTimelineProductId(''); }
         }
         setCurrentView(view);
       }
-      else navigateToView('dashboard', { replace: true });
+      else navigateToView(fallbackView || 'dashboard', { replace: true });
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -888,6 +940,11 @@ function App({ userEmail = '', onLogout = null } = {}) {
     try { localStorage.setItem('freegstbill_sidebarAutoHide', on ? '1' : '0'); } catch { /* private mode */ }
   };
   const startNewInvoice = (type, quotationReference, view = 'new') => {
+    const reqSection = sectionForInvoiceType(type || 'tax-invoice');
+    if (!canSection(reqSection)) {
+      toast('You do not have permission to access that section.', 'warning');
+      return;
+    }
     setEditorKey((k) => k + 1);
     sessionStorage.removeItem('gst_invoiceDraft');
     setEditingBill(null);
@@ -903,6 +960,10 @@ function App({ userEmail = '', onLogout = null } = {}) {
   // in (InvoiceGenerator picks it up once its defaults are loaded), and the
   // payment receipt form opened for them.
   const handleNewInvoiceFor = (client) => {
+    if (!canSection('sales')) {
+      toast('You do not have permission to access Sales & Invoices.', 'warning');
+      return;
+    }
     try { sessionStorage.setItem('gst_newInvoiceFor', JSON.stringify({ id: client?.id || '', name: client?.name || '' })); } catch { /* storage blocked */ }
     handleNewInvoice();
   };
@@ -912,12 +973,14 @@ function App({ userEmail = '', onLogout = null } = {}) {
   // ErrorBoundary below is keyed by screen). The ref: the keyboard handler
   // keeps the first render's copy of this function.
   const handleNewPurchase = () => {
+    if (!canSection('purchases')) { toast('You do not have permission to access Purchases.', 'warning'); return; }
     if (!isModuleEnabled('purchases', getEnabledModules())) { toast('Purchases is switched off. Turn it on in Settings -> Features.', 'info'); return; }
     try { sessionStorage.setItem(NEW_PURCHASE_KEY, '1'); } catch { /* storage blocked */ }
     if (currentViewRef.current === 'purchases') window.dispatchEvent(new Event(NEW_PURCHASE_EVENT));
     else navigateToView('purchases');
   };
   const handleOpenPurchase = (purchase) => {
+    if (!canSection('purchases')) { toast('You do not have permission to access Purchases.', 'warning'); return; }
     if (!isModuleEnabled('purchases', getEnabledModules())) { toast('Purchases is switched off. Turn it on in Settings -> Features.', 'info'); return; }
     if (purchase?.id) {
       try { sessionStorage.setItem(OPEN_PURCHASE_KEY, purchase.id); } catch { /* storage blocked */ }
@@ -929,7 +992,13 @@ function App({ userEmail = '', onLogout = null } = {}) {
   };
   // v1.10.88 - Ctrl+K "Record payment" (and Clients' "Record payment"): the
   // new receipt window over the screen you are on.
-  const handleRecordPayment = () => setQuickAdd({ kind: 'receipt' });
+  const handleRecordPayment = () => {
+    if (!canSection('receipts') && !canSection('sales')) {
+      toast('You do not have permission to record payments.', 'warning');
+      return;
+    }
+    setQuickAdd({ kind: 'receipt' });
+  };
   // v1.10.88 - Ctrl+K: Expenses and the Cash book open with their form ready.
   const handleNewExpense = () => { navigateToView('expenses'); spotlight({ text: 'Add Expense', click: true }); };
   const handleCashEntry = () => { navigateToView('cashbook'); spotlight({ id: 'cash-amount' }); };
@@ -938,13 +1007,23 @@ function App({ userEmail = '', onLogout = null } = {}) {
     navigateToView('cashbook');
     spotlight({ text: 'Accounts', click: true });
   };
-  const handleRecordPaymentFor = (clientName) => setQuickAdd({ kind: 'receipt', clientName: clientName || '' });
+  const handleRecordPaymentFor = (clientName) => {
+    if (!canSection('receipts') && !canSection('sales')) {
+      toast('You do not have permission to record payments.', 'warning');
+      return;
+    }
+    setQuickAdd({ kind: 'receipt', clientName: clientName || '' });
+  };
 
   const handleEditInvoice = (bill) => {
+    const type = bill.invoiceType || bill.data?.invoiceType || 'tax-invoice';
+    if (!canView('new', { invoiceType: type })) {
+      toast('You do not have permission to access that section.', 'warning');
+      return;
+    }
     setEditorKey((k) => k + 1);
     sessionStorage.removeItem('gst_invoiceDraft');
     setEditingBill(bill);
-    const type = bill.invoiceType || bill.data?.invoiceType || 'tax-invoice';
     setNewInvoiceType(type);
     navigateToInvoiceEditor(type, bill.id);
   };
@@ -953,21 +1032,29 @@ function App({ userEmail = '', onLogout = null } = {}) {
   // enough to build the same PDF the invoice screen prints (same pages, HD),
   // prints it, and comes back.
   const handlePrintInvoice = (bill) => {
+    const type = bill.invoiceType || bill.data?.invoiceType || 'tax-invoice';
+    if (!canView('new', { invoiceType: type })) {
+      toast('You do not have permission to access that section.', 'warning');
+      return;
+    }
     setEditorKey((k) => k + 1);
     sessionStorage.removeItem('gst_invoiceDraft');
     setEditingBill({ ...bill, _printOnOpen: true });
-    const type = bill.invoiceType || bill.data?.invoiceType || 'tax-invoice';
     setNewInvoiceType(type);
     navigateToInvoiceEditor(type, bill.id);
   };
 
   const handleDuplicateInvoice = (bill) => {
+    const type = bill.invoiceType || bill.data?.invoiceType || 'tax-invoice';
+    if (!canView('new', { invoiceType: type })) {
+      toast('You do not have permission to access that section.', 'warning');
+      return;
+    }
     setEditorKey((k) => k + 1);
     sessionStorage.removeItem('gst_invoiceDraft');
     const clone = JSON.parse(JSON.stringify(bill));
     clone._isDuplicate = true;
     setEditingBill(clone);
-    const type = bill.invoiceType || bill.data?.invoiceType || 'tax-invoice';
     setNewInvoiceType(type);
     navigateToInvoiceEditor(type);
   };
@@ -975,20 +1062,23 @@ function App({ userEmail = '', onLogout = null } = {}) {
   // v1.10.85 (#135) - also quotation -> sales order, and a sales order's
   // challan / invoice (prepared by utils/salesOrders.js dispatchDraft).
   const handleConvertToInvoice = (bill, type = 'tax-invoice') => {
-    setEditorKey((k) => k + 1);
-    sessionStorage.removeItem('gst_invoiceDraft');
     const clone = JSON.parse(JSON.stringify(bill));
     clone._isDuplicate = true;
     clone._convertToType = clone._convertToType || type;
-    setEditingBill(clone);
     const editorType = clone._convertToType || clone.invoiceType || 'tax-invoice';
+    if (!canView('new', { invoiceType: editorType })) {
+      toast('You do not have permission to access that section.', 'warning');
+      return;
+    }
+    setEditorKey((k) => k + 1);
+    sessionStorage.removeItem('gst_invoiceDraft');
+    setEditingBill(clone);
     setNewInvoiceType(editorType);
     navigateToInvoiceEditor(editorType);
   };
 
   // Pull the user's module preferences once per render. Re-mount happens
   // when settings save, which triggers a re-render via the profile state.
-  const enabledModules = getEnabledModules();
   const showIfModule = (moduleId) => isModuleEnabled(moduleId, enabledModules);
   // v1.10.83 - a switch or a new order in Settings → Features redraws the
   // sidebar straight away.
@@ -1036,11 +1126,17 @@ function App({ userEmail = '', onLogout = null } = {}) {
     };
     const moduleForView = map[currentView];
     if (moduleForView && !isModuleEnabled(moduleForView, enabledModules)) {
-      const timeoutId = setTimeout(() => navigateToView('dashboard'), 0);
+      const target = fallbackView && fallbackView !== currentView ? fallbackView : 'dashboard';
+      const timeoutId = setTimeout(() => navigateToView(target, { replace: true }), 0);
+      return () => clearTimeout(timeoutId);
+    }
+    const viewAllowed = canView(currentView, { invoiceType: currentView === 'new' ? newInvoiceType : '' });
+    if (!viewAllowed && fallbackView && fallbackView !== currentView) {
+      const timeoutId = setTimeout(() => navigateToView(fallbackView, { replace: true }), 0);
       return () => clearTimeout(timeoutId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentView, JSON.stringify(enabledModules)]);
+  }, [currentView, newInvoiceType, enabledModulesKey, effectiveAuth, fallbackView]);
 
   // v1.10.83 - order, labels and switches come from MENU_ITEMS (utils.js);
   // only the icons and click handlers live here.
@@ -1071,8 +1167,9 @@ function App({ userEmail = '', onLogout = null } = {}) {
   const navById = new Map(navItems.map((item) => [item.id, item]));
   const sidebarItem = (sourceId, id, label, view, extra = {}) => {
     const source = navById.get(sourceId);
-    if (!source || menuHidden.includes(sourceId)) return null;
-    return { ...source, ...extra, id, dotId: sourceId, label, view: view || sourceId };
+    const targetView = view || sourceId;
+    if (!source || menuHidden.includes(sourceId) || !canView(targetView, { invoiceType: extra.invoiceType || '' })) return null;
+    return { ...source, ...extra, id, dotId: sourceId, label, view: targetView };
   };
   const sidebarGroup = (id, label, items) => {
     const visible = items.filter(Boolean);
@@ -1086,7 +1183,7 @@ function App({ userEmail = '', onLogout = null } = {}) {
     sidebarSingle('dashboard', 'dashboard', 'Dashboard', 'dashboard'),
     sidebarGroup('sales', 'Sales', [
       sidebarItem('new', 'new', 'Invoice', 'invoices', { onClick: null }),
-      sidebarItem('new', 'creditnote', 'Credit Note', 'creditnote', { onClick: () => startNewInvoice('credit-note', '', 'creditnote') }),
+      sidebarItem('new', 'creditnote', 'Credit Note', 'creditnote', { invoiceType: 'credit-note', onClick: () => startNewInvoice('credit-note', '', 'creditnote') }),
     ]),
     sidebarGroup('purchase', 'Purchase', [
       sidebarItem('purchases', 'purchases', 'Purchases Bill', 'purchases'),
@@ -1094,8 +1191,8 @@ function App({ userEmail = '', onLogout = null } = {}) {
       sidebarItem('purchases', 'debit-notes', 'Debit Notes', 'debit-notes'),
     ]),
     sidebarGroup('quotation', 'Quotation', [
-      sidebarItem('new', 'quotation', 'Quotations', 'quotation', { onClick: null }),
-      sidebarItem('new', 'proforma', 'Pro Forma Invoice', 'proforma', { onClick: null }),
+      sidebarItem('new', 'quotation', 'Quotations', 'quotation', { invoiceType: 'quotation', onClick: null }),
+      sidebarItem('new', 'proforma', 'Pro Forma Invoice', 'proforma', { invoiceType: 'proforma', onClick: null }),
       sidebarItem('recurring', 'recurring', 'Recurring Invoice', 'recurring'),
     ]),
     sidebarSingle('inquiries', 'inquiries', 'Inquiries', 'inquiries'),
@@ -1132,6 +1229,11 @@ function App({ userEmail = '', onLogout = null } = {}) {
   const menuExtras = { ...NAV_EXTRAS, support: { icon: Heart, label: 'Support & About' }, settings: { icon: Settings, label: 'Settings' } };
   // v1.10.86 - a Settings tab / section from the sidebar (as openSettingsAt below).
   const openSettingsSection = (sectionId) => {
+    if (!canView('settings')) {
+      toast('You do not have permission to access Settings.', 'warning');
+      return;
+    }
+    if (sectionId === 'section-users' && !isAdmin) return;
     try { sessionStorage.setItem('gst_settingsTab', sectionId); } catch { /* storage blocked */ }
     navigateToView('settings');
     setTimeout(() => window.dispatchEvent(new CustomEvent('fgsb:settings-open', { detail: sectionId })), 80);
@@ -1236,9 +1338,11 @@ function App({ userEmail = '', onLogout = null } = {}) {
   const gear = (
     <GearMenu slotRef={setBarMenuEl}>
       {gearRows}
-      <button type="button" className={row} onClick={() => navigateToView('settings')} title="Open all the settings">
-        <Settings size={18} aria-hidden="true" /><span className="pb-label">All settings</span>
-      </button>
+      {canView('settings') && (
+        <button type="button" className={row} onClick={() => navigateToView('settings')} title="Open all the settings">
+          <Settings size={18} aria-hidden="true" /><span className="pb-label">All settings</span>
+        </button>
+      )}
     </GearMenu>
   );
 
@@ -1505,37 +1609,37 @@ function App({ userEmail = '', onLogout = null } = {}) {
                   {bp.businessName}
                 </button>
               ))}
-              {/* v1.10.88 - Settings -> Business opens on an empty form for the
-                  new business (SettingsView takes ADD_BUSINESS_KEY). */}
-              <button title="Set up another business with its own invoices, numbering and GST details"
-                className="profile-switcher-item profile-switcher-details profile-switcher-add"
-                onClick={() => {
-                  setShowProfileMenu(false);
-                  try { sessionStorage.setItem(ADD_BUSINESS_KEY, '1'); } catch { /* storage blocked */ }
-                  // The Business tab, on the form the empty business opens in
-                  // (Your businesses is just below it); no jump back and forth.
-                  openSettingsSection('section-company');
-                }}
-              >
-                <Plus size={13} /> Add another business
-              </button>
-              <button title="Change the name, address and GSTIN of this business"
-                className="profile-switcher-item profile-switcher-details"
-                onClick={() => { setShowProfileMenu(false); openSettingsSection('section-company'); }}
-              >
-                <Pencil size={13} /> Edit business details
-              </button>
-              {anyHidden && (
-                <button title="Type a PIN to open a business you have hidden" className="profile-switcher-item profile-switcher-manage" onClick={openHidden}>
-                  Open a hidden business...
-                </button>
+              {canView('settings') && (
+                <>
+                  <button title="Set up another business with its own invoices, numbering and GST details"
+                    className="profile-switcher-item profile-switcher-details profile-switcher-add"
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      try { sessionStorage.setItem(ADD_BUSINESS_KEY, '1'); } catch { /* storage blocked */ }
+                      openSettingsSection('section-company');
+                    }}
+                  >
+                    <Plus size={13} /> Add another business
+                  </button>
+                  <button title="Change the name, address and GSTIN of this business"
+                    className="profile-switcher-item profile-switcher-details"
+                    onClick={() => { setShowProfileMenu(false); openSettingsSection('section-company'); }}
+                  >
+                    <Pencil size={13} /> Edit business details
+                  </button>
+                  {anyHidden && (
+                    <button title="Type a PIN to open a business you have hidden" className="profile-switcher-item profile-switcher-manage" onClick={openHidden}>
+                      Open a hidden business...
+                    </button>
+                  )}
+                  <button title="Add, switch or remove businesses in Settings"
+                    className="profile-switcher-item profile-switcher-manage"
+                    onClick={() => { setShowProfileMenu(false); openSettingsSection('section-profiles'); }}
+                  >
+                    Manage businesses...
+                  </button>
+                </>
               )}
-              <button title="Add, switch or remove businesses in Settings"
-                className="profile-switcher-item profile-switcher-manage"
-                onClick={() => { setShowProfileMenu(false); openSettingsSection('section-profiles'); }}
-              >
-                Manage businesses...
-              </button>
             </div>
           )}
         </div>
@@ -1574,7 +1678,7 @@ function App({ userEmail = '', onLogout = null } = {}) {
             )}
             {/* v1.10.83 - in the order chosen in Settings → Features; switched-off
                 ones are already left out of bottomIds. */}
-            {bottomIds.filter(id => !menuHidden.includes(id)).map(id => ({
+            {bottomIds.filter(id => !menuHidden.includes(id) && canView(id)).map(id => ({
               support: (
                 <button key={id}
                   className={`nav-btn nav-btn-support${currentView === 'support' ? ' nav-btn-support-active' : ''}`}
@@ -1596,6 +1700,12 @@ function App({ userEmail = '', onLogout = null } = {}) {
                 </button>
               ),
             })[id])}
+            {userEmail && (
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', padding: '0.35rem 0.75rem 0.1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                title={`${userEmail} (${isAdmin ? 'Admin' : 'Restricted access'})`}>
+                {userEmail} · <strong>{isAdmin ? 'Admin' : 'User'}</strong>
+              </div>
+            )}
             {onLogout && (
               <button
                 type="button"
@@ -1633,8 +1743,26 @@ function App({ userEmail = '', onLogout = null } = {}) {
         {/* v1.10.83 - a screen that throws shows "ran into a problem" here
             instead of blanking the app; keyed by screen so the sidebar works
             and opening another screen starts clean. */}
-        <ErrorBoundary key={currentView} onHome={() => navigateToView('dashboard')}>
+        <ErrorBoundary key={currentView} onHome={() => navigateToView(fallbackView || 'dashboard')}>
         <ApiProblemBanner />
+        {!fallbackView ? (
+          <div className="dashboard-container">
+            <div className="glass-panel p-6" style={{ maxWidth: 520, margin: '3rem auto', textAlign: 'center' }}>
+              <h2 style={{ marginBottom: '0.5rem' }}>Access Restricted</h2>
+              <p className="text-muted" style={{ marginBottom: '1rem' }}>
+                No sections have been assigned to <strong>{userEmail}</strong> yet. Contact the administrator ({effectiveAuth.primaryAdminEmail || 'your primary administrator'}) to grant page access.
+              </p>
+              {onLogout && (
+                <button type="button" className="btn btn-primary" onClick={onLogout}>
+                  Sign Out
+                </button>
+              )}
+            </div>
+          </div>
+        ) : !canView(currentView, { invoiceType: currentView === 'new' ? newInvoiceType : '' }) ? (
+          <ViewLoading />
+        ) : (
+        <>
         {currentView === 'dashboard' && (
           <Dashboard onNew={handleNewInvoice} onNewEnquiry={() => navigateToEnquiryStep('/enquiry/step-1-contact-details')} onEdit={handleEditInvoice} onPrint={handlePrintInvoice} onDuplicate={handleDuplicateInvoice} onConvert={handleConvertToInvoice} onOpenProducts={() => navigateToView('inventory')} onOpenPurchases={() => navigateToView('purchases')} onOpenSettings={() => navigateToView('settings')} onOpenGuide={openDocs} onOpenSupport={() => navigateToView('support')} activeProfile={profile} onOpenCashAccounts={openCashAccounts} />
         )}
@@ -1795,7 +1923,7 @@ function App({ userEmail = '', onLogout = null } = {}) {
           <IncomeTax key={businessKey} />
         )}
         {currentView === 'settings' && (
-          <SettingsView key={switches} onSaved={async (p) => { profileEpochRef.current += 1; profileLoaded.current = true; await takeSettingsOf(p); setProfile(p); }}
+          <SettingsView key={switches} authUser={effectiveAuth} onSaved={async (p) => { profileEpochRef.current += 1; profileLoaded.current = true; await takeSettingsOf(p); setProfile(p); }}
             onOpenTrash={() => { navigateToView('dashboard'); spotlight({ text: 'Trash', click: true }); }} />
         )}
         {currentView === 'support' && (
@@ -1804,6 +1932,8 @@ function App({ userEmail = '', onLogout = null } = {}) {
         </Suspense>
         {/* Version + DiceCodes line: Dashboard only, so it never takes space on working screens. */}
         {currentView === 'dashboard' && <AppFooter onOpenSupport={() => navigateToView('support')} />}
+        </>
+        )}
         </ErrorBoundary>
         </EnquiryProvider>
         </PageBarSlots.Provider>
@@ -1929,10 +2059,13 @@ function App({ userEmail = '', onLogout = null } = {}) {
       {showPalette && (
         <Suspense fallback={null}>
           <QuickSearch onClose={() => setShowPalette(false)}
-            navItems={navItems} topIds={topIds} updateInfo={updateInfo}
+            navItems={navItems.filter((item) => canView(item.view || item.id))} topIds={topIds} updateInfo={updateInfo} authUser={effectiveAuth}
             onNewInvoice={handleNewInvoice} onEditInvoice={handleEditInvoice} onView={navigateToView}
             onNewPurchase={handleNewPurchase} onRecordPayment={handleRecordPayment}
-            onNewClient={() => setQuickAdd({ kind: 'client' })} onNewExpense={handleNewExpense} onCashEntry={handleCashEntry}
+            onNewClient={() => {
+              if (!canSection('clients')) { toast('You do not have permission to access Clients.', 'warning'); return; }
+              setQuickAdd({ kind: 'client' });
+            }} onNewExpense={handleNewExpense} onCashEntry={handleCashEntry}
             onSettings={openSettingsSection} onDarkMode={() => setDarkMode(d => !d)}
             onShortcuts={() => setShowShortcutsHelp(true)} onUpdate={() => setShowUpdateModal(true)} onOpenDocs={openDocs} />
         </Suspense>

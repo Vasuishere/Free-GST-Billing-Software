@@ -2555,7 +2555,7 @@ app.all('/api/auth/:action', async (req, res) => {
 app.get('/api/gstin/:gstin', async (req, res) => {
   try {
     const { requireAuthSession } = await import('./lib/appAuth.js');
-    if (!requireAuthSession(req, res, { envFilePath: path.join(__dirname, '.env') })) return undefined;
+    if (!(await requireAuthSession(req, res, { envFilePath: path.join(__dirname, '.env') }))) return undefined;
     let apiKey = process.env.GSTINAPI_KEY;
     if (!apiKey) {
       const envPath = path.join(__dirname, '.env');

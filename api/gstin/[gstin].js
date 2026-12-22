@@ -8,7 +8,7 @@ export default async function handler(req, res) {
     res.setHeader('Allow', 'GET');
     return res.status(405).json({ success: false, error: 'Method not allowed' });
   }
-  if (!requireAuthSession(req, res)) return undefined;
+  if (!(await requireAuthSession(req, res))) return undefined;
   const limit = checkGstinRateLimit(req);
   if (!limit.allowed) {
     res.setHeader('Retry-After', String(limit.retryAfterSec));

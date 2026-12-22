@@ -2,6 +2,24 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Lock, Mail, Eye, EyeOff, LogIn, RefreshCw, AlertTriangle } from 'lucide-react';
 import { runBeforeLogoutGuards } from '../utils/authGuards';
 import { clearSupabaseSessionCache } from '../utils/supabaseApi';
+import { isPrimaryAdminEmail, normalizeEmail, normalizePermissions } from '../utils/rbac';
+
+function resolveAuthUser(data, fallbackEmail = '') {
+  const email = String(data?.email || fallbackEmail || '').trim().toLowerCase();
+  const primaryAdminEmail = normalizeEmail(data?.primaryAdminEmail);
+  const hasExplicitAdmin = typeof data?.isAdmin === 'boolean';
+  const isAdmin = hasExplicitAdmin
+    ? data.isAdmin
+    : (isPrimaryAdminEmail(email, primaryAdminEmail) || (!Array.isArray(data?.permissions) && data?.role !== 'user'));
+  return {
+    email,
+    name: String(data?.name || ''),
+    isAdmin,
+    role: isAdmin ? 'admin' : 'user',
+    permissions: isAdmin ? null : normalizePermissions(data?.permissions),
+    primaryAdminEmail,
+  };
+}
 
 const AUTH_SYNC_CHANNEL = 'fgsb_auth_sync';
 const AUTH_SYNC_STORAGE_KEY = 'fgsb_auth_sync_event';
@@ -51,6 +69,9 @@ function LoginScreen({ initialError = '', onSuccess }) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState(initialError);
+  useEffect(() => {
+    if (initialError) setError(initialError);
+  }, [initialError]);
   const [busy, setBusy] = useState(false);
   const emailRef = useRef(null);
   const passwordRef = useRef(null);
@@ -83,7 +104,7 @@ function LoginScreen({ initialError = '', onSuccess }) {
         setTimeout(() => passwordRef.current?.focus(), 0);
         return;
       }
-      onSuccess(data.email || trimmedEmail.toLowerCase());
+      onSuccess(resolveAuthUser(data, trimmedEmail.toLowerCase()));
     } catch {
       setError('Could not reach the authentication server. Please try again.');
     } finally {
@@ -163,7 +184,7 @@ function LoginScreen({ initialError = '', onSuccess }) {
 }
 
 export default function AuthGate({ children }) {
-  const [auth, setAuth] = useState({ status: 'checking', email: '', error: '' });
+  const [auth, setAuth] = useState({ status: 'checking', email: '', name: '', isAdmin: false, role: 'user', permissions: null, primaryAdminEmail: '', error: '' });
   const [retryingCheck, setRetryingCheck] = useState(false);
   const [logoutState, setLogoutState] = useState({ busy: false, error: '' });
   const authStatusRef = useRef(auth.status);
@@ -199,7 +220,7 @@ export default function AuthGate({ children }) {
       }
     } catch { /* ignore */ }
     setLogoutState({ busy: false, error: '' });
-    setAuth({ status: 'unauthenticated', email: '', error: errorMsg });
+    setAuth({ status: 'unauthenticated', email: '', name: '', isAdmin: false, role: 'user', permissions: null, primaryAdminEmail: '', error: errorMsg });
   }, []);
 
   const performIdleLogout = useCallback(async (reason = 'Signed out after 10 minutes of inactivity. Please sign in again.') => {
@@ -230,6 +251,7 @@ export default function AuthGate({ children }) {
           credentials: 'include',
           ...(controller ? { signal: controller.signal } : {}),
         });
+        const data = await res.json().catch(() => null);
         if (controller?.signal.aborted || loggingOutRef.current || idleLogoutRef.current) return;
         if (res.status === 401) {
           shouldIdleLogout = true;
@@ -237,6 +259,15 @@ export default function AuthGate({ children }) {
         }
         if (res.ok) {
           lastTouchRef.current = now;
+          if (data && (typeof data.isAdmin === 'boolean' || Array.isArray(data.permissions))) {
+            const nextUser = resolveAuthUser(data);
+            setAuth((prev) => {
+              if (prev.status !== 'authenticated') return prev;
+              const samePerms = JSON.stringify(prev.permissions) === JSON.stringify(nextUser.permissions);
+              if (prev.email === nextUser.email && prev.isAdmin === nextUser.isAdmin && prev.primaryAdminEmail === nextUser.primaryAdminEmail && samePerms) return prev;
+              return { ...prev, ...nextUser };
+            });
+          }
         }
       } catch {
         /* transient or aborted error; local idle timer and next check still enforce timeout */
@@ -250,15 +281,17 @@ export default function AuthGate({ children }) {
       if (touchAbortRef.current === controller) touchAbortRef.current = null;
     }
     if (shouldIdleLogout && !loggingOutRef.current && !idleLogoutRef.current) {
-      await performIdleLogout('Your session expired due to inactivity. Please sign in again.');
+      await performIdleLogout('Signed out after 10 minutes of inactivity. Please sign in again.');
     }
   }, [performIdleLogout]);
 
   const checkSession = useCallback(async ({ background = false } = {}) => {
+    if (background && (idleLogoutRef.current || loggingOutRef.current)) return;
     if (!background) setRetryingCheck(true);
     try {
       const res = await fetch('/api/auth/session', { credentials: 'include', cache: 'no-store' });
       const data = await res.json().catch(() => null);
+      if (idleLogoutRef.current || loggingOutRef.current) return;
       if (!res.ok || !data || typeof data.authenticated !== 'boolean') {
         if (!background || authStatusRef.current !== 'authenticated') {
           const msg = data?.error || `Session check failed (HTTP ${res.status || 'error'}). Please retry.`;
@@ -292,11 +325,31 @@ export default function AuthGate({ children }) {
             window.history.replaceState({}, '', '/dashboard');
           }
         } catch { /* ignore */ }
-        setAuth({ status: 'authenticated', email: data.email || '', error: '' });
+        const nextUser = resolveAuthUser(data);
+        setAuth((prev) => {
+          if (
+            prev.status === 'authenticated' &&
+            prev.email === nextUser.email &&
+            prev.name === nextUser.name &&
+            prev.isAdmin === nextUser.isAdmin &&
+            prev.role === nextUser.role &&
+            prev.primaryAdminEmail === nextUser.primaryAdminEmail &&
+            prev.error === '' &&
+            JSON.stringify(prev.permissions) === JSON.stringify(nextUser.permissions)
+          ) {
+            return prev;
+          }
+          return { status: 'authenticated', ...nextUser, error: '' };
+        });
       } else if (authStatusRef.current === 'authenticated') {
-        leaveToLogin('Your session has ended. Please sign in again.');
+        const latestActivity = Math.max(lastActivityRef.current, readDeviceLastActivity());
+        if (latestActivity > 0 && Date.now() - latestActivity >= IDLE_TIMEOUT_MS) {
+          leaveToLogin('Signed out after 10 minutes of inactivity. Please sign in again.');
+        } else {
+          leaveToLogin('Your session has ended. Please sign in again.');
+        }
       } else {
-        setAuth({ status: 'unauthenticated', email: '', error: '' });
+        setAuth({ status: 'unauthenticated', email: '', name: '', isAdmin: false, role: 'user', permissions: null, primaryAdminEmail: '', error: '' });
       }
     } catch {
       if (!background || authStatusRef.current !== 'authenticated') {
@@ -417,7 +470,10 @@ export default function AuthGate({ children }) {
     };
   }, [auth.status, performIdleLogout, touchSession]);
 
-  const handleLoginSuccess = (email) => {
+  const handleLoginSuccess = (userOrEmail) => {
+    const resolved = typeof userOrEmail === 'string'
+      ? resolveAuthUser({ email: userOrEmail })
+      : resolveAuthUser(userOrEmail);
     const now = Date.now();
     loggingOutRef.current = false;
     lastActivityRef.current = now;
@@ -428,8 +484,8 @@ export default function AuthGate({ children }) {
       window.history.replaceState({}, '', '/dashboard');
     } catch { /* ignore */ }
     setLogoutState({ busy: false, error: '' });
-    setAuth({ status: 'authenticated', email, error: '' });
-    broadcastAuthEvent('login', email);
+    setAuth({ status: 'authenticated', ...resolved, error: '' });
+    broadcastAuthEvent('login', resolved.email);
   };
 
   const performLogout = async ({ skipGuards = false } = {}) => {
@@ -526,7 +582,18 @@ export default function AuthGate({ children }) {
         </div>
       )}
       {typeof children === 'function'
-        ? children({ userEmail: auth.email, onLogout: () => performLogout() })
+        ? children({
+            userEmail: auth.email,
+            authUser: {
+              email: auth.email,
+              name: auth.name || '',
+              isAdmin: Boolean(auth.isAdmin),
+              role: auth.role || (auth.isAdmin ? 'admin' : 'user'),
+              permissions: auth.permissions ?? null,
+              primaryAdminEmail: auth.primaryAdminEmail || '',
+            },
+            onLogout: () => performLogout(),
+          })
         : children}
     </>
   );

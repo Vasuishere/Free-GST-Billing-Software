@@ -190,7 +190,7 @@ window.addEventListener('unhandledrejection', (e) => {
 // window with no message.
 const safely = (fn) => { try { fn() } catch (err) { try { logProblem({ kind: 'start-up', message: err?.message || String(err), stack: err?.stack }) } catch { /* never throw here */ } } }
 
-function AuthenticatedApp({ userEmail, onLogout }) {
+function AuthenticatedApp({ userEmail, authUser, onLogout }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -207,7 +207,7 @@ function AuthenticatedApp({ userEmail, onLogout }) {
   return (
     <AppLockGate>
       <ErrorBoundary>
-        <App userEmail={userEmail} onLogout={onLogout} />
+        <App userEmail={userEmail} authUser={authUser} onLogout={onLogout} />
       </ErrorBoundary>
     </AppLockGate>
   );
@@ -221,8 +221,8 @@ createRoot(document.getElementById('root')).render(
     {/* v1.10.83 - outer boundary guards the auth & lock screens too. */}
     <ErrorBoundary>
       <AuthGate>
-        {({ userEmail, onLogout }) => (
-          <AuthenticatedApp userEmail={userEmail} onLogout={onLogout} />
+        {({ userEmail, authUser, onLogout }) => (
+          <AuthenticatedApp userEmail={userEmail} authUser={authUser} onLogout={onLogout} />
         )}
       </AuthGate>
     </ErrorBoundary>
