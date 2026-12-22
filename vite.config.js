@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { handleAuthRequest } from './lib/appAuth.js'
+import { handleInquiryEmailRequest } from './lib/inquiryEmail.js'
 
 // __dirname equivalent for ES modules. Used to resolve absolute paths
 // for Vite's root / publicDir / outDir so the build is stable regardless
@@ -52,6 +53,11 @@ export default defineConfig(({ mode }) => {
           const envDir = server.config.envDir || __dirname;
           const env = loadEnv(server.config.mode || mode, envDir, '');
           await handleAuthRequest(req, res, action, { env });
+        });
+        server.middlewares.use('/api/inquiries/send-email', async (req, res) => {
+          const envDir = server.config.envDir || __dirname;
+          const env = loadEnv(server.config.mode || mode, envDir, '');
+          await handleInquiryEmailRequest(req, res, { env });
         });
       },
     },

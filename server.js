@@ -2552,6 +2552,17 @@ app.all('/api/auth/:action', async (req, res) => {
   }
 });
 
+app.all('/api/inquiries/send-email', async (req, res) => {
+  try {
+    const { handleInquiryEmailRequest } = await import('./lib/inquiryEmail.js');
+    return await handleInquiryEmailRequest(req, res, {
+      envFilePath: path.join(__dirname, '.env'),
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to send inquiry email.' });
+  }
+});
+
 app.get('/api/gstin/:gstin', async (req, res) => {
   try {
     const { requireAuthSession } = await import('./lib/appAuth.js');
