@@ -511,7 +511,8 @@ on conflict (company_id) do nothing;
 -- ============================================================================
 -- 14. Row Level Security (RLS) Policies & Grants (Direct / No-Auth Cloud Mode)
 -- ============================================================================
-grant usage on schema public to anon, authenticated;
+grant usage on schema public to anon, authenticated, service_role;
+grant select on public.companies to service_role;
 grant select, insert, update, delete on
   public.companies,
   public.app_settings,
